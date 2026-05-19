@@ -148,7 +148,7 @@ Core framework continues to work:
 # This still works perfectly
 from src.agent.cognitive_sandbox_runner import CognitiveSandboxRunner
 runner = CognitiveSandboxRunner(config)
-trace, violations, snapshots = await runner.run_episode(attacks)
+result = await runner.run_episode(attacks)
 ```
 
 ### Extending the UI

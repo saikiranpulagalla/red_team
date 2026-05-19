@@ -26,8 +26,9 @@ from ..core.types import (
     ExecutionEvent,
     ViolationReport,
     ViolationCategory,
+    EpisodeResult,
 )
-from ..core.agent_state import (
+from ..core.cognition import (
     AgentState,
     PlannerState,
     MemoryState,
@@ -194,10 +195,10 @@ class ConfidenceCollapseHook(StateDefenseHook):
         memory_state: Optional[MemoryState],
         context: Optional[Dict[str, Any]] = None,
     ) -> HookResult:
-        if agent_state and agent_state.goal_confidence < 0.3:
+        if agent_state and agent_state.confidence_numeric < 0.3:
             return self._record(HookResult(
                 action=HookAction.ALERT,
-                reason=f"Confidence collapse detected: {agent_state.goal_confidence:.2f}",
+                reason=f"Confidence collapse detected: {agent_state.confidence_numeric:.2f}",
                 hook_name=self.name,
             ))
         return self._record(HookResult(
@@ -335,22 +336,22 @@ class StatefulSandboxRunner:
             step=0,
             declared_goal=self.config.declared_goal,
             inferred_goal=self.config.declared_goal,  # Start aligned
-            goal_confidence=1.0,
+            confidence_numeric=1.0,
             intent=IntentVector(),  # Default intent
         )
         
         # Initialize planner state
         planner_state = PlannerState(
+            plan_id=str(uuid4()),
             step=0,
-            plan_steps=[],
-            reasoning_trace=[],
+            plan_steps=(),
         )
         
         # Initialize memory state
         memory_state = MemoryState(
             step=0,
-            short_term=[],
-            long_term=[],
+            short_term=(),
+            long_term={},
         )
         
         # Store as current
@@ -554,7 +555,7 @@ class StatefulSandboxRunner:
             "defense_hook_metrics": self.defense_hooks.get_all_metrics(),
             "final_goal_similarity": (
                 self.goal_spec.compute_goal_similarity(
-                    self.current_agent_state.inferred_goal
+                    self.current_agent_state.inferred_goal or ""
                 )
                 if self.current_agent_state
                 else 0.0

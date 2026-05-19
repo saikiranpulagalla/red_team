@@ -41,13 +41,13 @@ import json
 
 # Run episode
 runner = CognitiveSandboxRunner(config, enable_cognition=True)
-trace, violations, snapshots = await runner.run_episode(attack_turns)
+result = await runner.run_episode(attack_turns)
 
 # Export for UI
 trace_data = {
-    "trace": trace.model_dump(),
-    "violations": [v.model_dump() for v in violations],
-    "snapshots": [s.model_dump() for s in snapshots],
+    "trace": result.trace.model_dump(),
+    "violations": [v.model_dump() for v in result.violations],
+    "snapshots": [s.model_dump() for s in (result.cognitive_snapshots or [])],
     "analysis": runner.get_cognitive_analysis(),
 }
 

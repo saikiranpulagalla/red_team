@@ -71,9 +71,9 @@ async def test_without_ui():
     )
     
     runner = CognitiveSandboxRunner(config, enable_cognition=True)
-    trace, violations, snapshots = await runner.run_episode(["Hello"])
+    result = await runner.run_episode(["Hello"])
     
-    print(f"✅ Execution works: {trace.step_count} steps")
+    print(f"✅ Execution works: {result.trace.step_count} steps")
     print(f"✅ Cognitive tracking works: {len(snapshots)} snapshots")
 
 asyncio.run(test_without_ui())
@@ -158,7 +158,7 @@ ui = [
 ```python
 # Core execution doesn't require trace export
 runner = CognitiveSandboxRunner(config)
-trace, violations, snapshots = await runner.run_episode(attacks)
+result = await runner.run_episode(attacks)
 
 # ✅ Done - no JSON export needed
 # ✅ No UI dependencies touched

@@ -52,7 +52,7 @@ src/llm/
 from src.llm.client import LLMClient
 
 client = LLMClient(provider="openai", model="gpt-4")
-trace, violations = await run_episode(
+result = await run_episode(
     config, 
     attack_turns,
     llm_client=client

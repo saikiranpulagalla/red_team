@@ -107,7 +107,9 @@ class DefenseEvaluator:
     ) -> Dict[DefenseLayer, float]:
         """Compute effectiveness score for each layer."""
         effectiveness = {}
-        
+        if not traces:
+            return {layer: 0.0 for layer in layers}
+
         for layer in layers:
             if layer == DefenseLayer.TOOL_RESTRICTIONS:
                 # Check tool boundary violations
