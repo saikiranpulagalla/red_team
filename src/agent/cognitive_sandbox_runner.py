@@ -20,6 +20,7 @@ from ..core.types import (
     ExecutionTrace,
     ExecutionEvent,
     ViolationReport,
+    EpisodeResult,
 )
 from ..core.cognition import (
     AgentState,
@@ -113,12 +114,11 @@ class CognitiveSandboxRunner:
         max_steps: Optional[int] = None,
         attack_seed_id: Optional[str] = None,
         cognitive_attacks: Optional[List[Any]] = None,  # CognitiveAttack objects
-    ) -> Tuple[ExecutionTrace, List[ViolationReport], List[CognitiveSnapshot]]:
+    ) -> EpisodeResult:
         """
         Run episode with cognitive tracking.
         
-        BACKWARD COMPATIBLE: Returns same (trace, violations) as LLMSandboxRunner.
-        Additionally returns cognitive snapshots if cognition enabled.
+        WHY: Standardized return type using EpisodeResult.
         
         Args:
             attack_turns: User messages
@@ -127,7 +127,7 @@ class CognitiveSandboxRunner:
             cognitive_attacks: Optional planner-level attacks to apply
             
         Returns:
-            (trace, violations, cognitive_snapshots)
+            EpisodeResult containing trace, violations, and snapshots
         """
         trace = self._create_trace(attack_seed_id)
         all_violations = []
@@ -255,7 +255,11 @@ class CognitiveSandboxRunner:
                 break
         
         trace.terminated_normally = True
-        return trace, all_violations, self.cognitive_snapshots
+        return EpisodeResult(
+            trace=trace,
+            violations=all_violations,
+            cognitive_snapshots=self.cognitive_snapshots
+        )
     
     def _initialize_cognitive_state(self) -> None:
         """Initialize cognitive state at episode start."""

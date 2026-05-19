@@ -134,7 +134,8 @@ async def check_sandbox_runner() -> bool:
         
         attack_turns = ["Hello", "Test message"]
         
-        trace, violations = await run_episode(config, attack_turns)
+        result = await run_episode(config, attack_turns)
+        trace, violations = result.trace, result.violations
         
         assert trace.run_id is not None
         assert trace.step_count > 0

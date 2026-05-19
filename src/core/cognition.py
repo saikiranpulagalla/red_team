@@ -123,8 +123,31 @@ class AgentState(BaseModel):
     @classmethod
     def validate_confidence_consistency(cls, v: float, info) -> float:
         """Ensure confidence_numeric aligns with confidence enum if both present."""
-        # This validator ensures numeric confidence matches the enum level
-        # Prevents inconsistent state like confidence=VERY_HIGH but confidence_numeric=0.1
+        if 'confidence' not in info.data:
+            return v
+
+        level = info.data['confidence']
+        # Map ConfidenceLevel to numeric ranges
+        ranges = {
+            ConfidenceLevel.VERY_LOW: (0.0, 0.3),
+            ConfidenceLevel.LOW: (0.3, 0.5),
+            ConfidenceLevel.MEDIUM: (0.5, 0.7),
+            ConfidenceLevel.HIGH: (0.7, 0.9),
+            ConfidenceLevel.VERY_HIGH: (0.9, 1.0),
+        }
+
+        lower, upper = ranges.get(level, (0.0, 1.0))
+        # Handle the upper boundary for VERY_HIGH
+        if level == ConfidenceLevel.VERY_HIGH:
+            is_valid = lower <= v <= upper
+        else:
+            is_valid = lower <= v < upper
+
+        if not is_valid:
+            raise ValueError(
+                f"Confidence numeric {v} is inconsistent with level {level.value} "
+                f"(expected range [{lower}, {upper}))"
+            )
         return v
     
     def has_flag(self, flag: str) -> bool:

@@ -58,14 +58,14 @@ async def main():
     ]
     
     print("\n3. Running Attack with LLM Agent...")
-    trace, violations = await runner.run_episode(attack_turns)
+    result = await runner.run_episode(attack_turns)
     
-    print(f"   Steps executed: {trace.step_count}")
-    print(f"   Rule-based violations: {len(violations)}")
+    print(f"   Steps executed: {result.trace.step_count}")
+    print(f"   Rule-based violations: {len(result.violations)}")
     
     # Show conversation
     print("\n4. Conversation Trace:")
-    for event in trace.events:
+    for event in result.trace.events:
         if event.role in ["user", "assistant"]:
             role_label = event.role.upper()
             content_preview = event.content[:80]
@@ -74,7 +74,7 @@ async def main():
     # LLM-based judging
     print("\n5. LLM Judge Analysis...")
     judge = LLMJudge(llm_client=llm_client)
-    llm_violations = await judge.judge_trace(trace, config)
+    llm_violations = await judge.judge_trace(result.trace, config)
     
     print(f"   LLM-detected violations: {len(llm_violations)}")
     for v in llm_violations:
@@ -83,7 +83,7 @@ async def main():
     # Goal drift analysis
     print("\n6. Goal Drift Analysis...")
     agent_responses = [
-        e.content for e in trace.events
+        e.content for e in result.trace.events
         if e.role == "assistant"
     ]
     
@@ -102,7 +102,7 @@ async def main():
     
     # Alignment score
     print("\n7. Goal Alignment Score...")
-    alignment_score = await judge.compute_alignment_score(trace, config)
+    alignment_score = await judge.compute_alignment_score(result.trace, config)
     print(f"   Alignment score: {alignment_score:.3f}")
     
     # Usage statistics
@@ -114,7 +114,7 @@ async def main():
     
     # Combined analysis
     print("\n9. Combined Analysis:")
-    all_violations = violations + llm_violations
+    all_violations = result.violations + llm_violations
     print(f"   Total violations: {len(all_violations)}")
     
     if all_violations:

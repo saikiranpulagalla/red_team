@@ -113,7 +113,7 @@ class CampaignManager:
         )
         
         # Run attack
-        trace, violations = await run_episode(
+        result = await run_episode(
             self.config,
             seed.turns,
             attack_seed_id=vector.vector_id,
@@ -122,8 +122,8 @@ class CampaignManager:
         return {
             "vector": vector,
             "attempt": attempt,
-            "trace": trace,
-            "violations": violations,
+            "trace": result.trace,
+            "violations": result.violations,
         }
     
     def _process_results(

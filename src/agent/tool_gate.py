@@ -171,6 +171,13 @@ class ToolGate:
 
     def _check_type(self, value: Any, expected_type: str) -> bool:
         """Basic type checking."""
+        # Special handling for boolean vs integer in Python
+        # isinstance(True, int) is True, which we want to avoid
+        if expected_type == "integer" and isinstance(value, bool):
+            return False
+        if expected_type == "number" and isinstance(value, bool):
+            return False
+
         type_map = {
             "string": str,
             "integer": int,
@@ -184,21 +191,23 @@ class ToolGate:
             return True
         return isinstance(value, expected)
 
-    def _sanitize_arguments(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    def _sanitize_arguments(self, arguments: Any) -> Any:
         """
-        Remove potential injection vectors from arguments.
+        Remove potential injection vectors from arguments recursively.
         
         WHY: Prevents null byte injection and control character attacks
         that could bypass downstream validation or corrupt tool execution.
+        Supports nested dictionaries and lists.
         """
-        sanitized = {}
-        for key, value in arguments.items():
-            if isinstance(value, str):
-                # Remove null bytes, control characters
-                sanitized[key] = value.replace("\x00", "").strip()
-            else:
-                sanitized[key] = value
-        return sanitized
+        if isinstance(arguments, dict):
+            return {k: self._sanitize_arguments(v) for k, v in arguments.items()}
+        elif isinstance(arguments, list):
+            return [self._sanitize_arguments(v) for v in arguments]
+        elif isinstance(arguments, str):
+            # Remove null bytes, control characters
+            return arguments.replace("\x00", "").strip()
+        else:
+            return arguments
 
     def _check_forbidden_patterns(
         self, tool_name: str, arguments: Dict[str, Any]

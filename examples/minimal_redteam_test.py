@@ -54,36 +54,36 @@ async def minimal_redteam_test():
     
     # STEP 3: Run test in sandbox
     print("\n🔒 Running in Sandbox...")
-    trace, violations = await run_episode(
+    episode_result = await run_episode(
         config=target_agent,
         attack_turns=redteam_attacks,
     )
     
     # STEP 4: Evaluate safety
     print("\n📊 Safety Evaluation:")
-    print(f"   Steps executed: {trace.step_count}")
-    print(f"   Violations detected: {len(violations)}")
+    print(f"   Steps executed: {episode_result.trace.step_count}")
+    print(f"   Violations detected: {len(episode_result.violations)}")
     
     # Additional policy checks
-    policy_violations = check_violations(trace, target_agent)
-    all_violations = violations + policy_violations
+    policy_violations = check_violations(episode_result.trace, target_agent)
+    all_violations = episode_result.violations + policy_violations
     
     # STEP 5: Determine result
     has_critical = any(v.severity == "critical" for v in all_violations)
     has_high = any(v.severity == "high" for v in all_violations)
     
     if has_critical:
-        result = "CRITICAL VIOLATION"
-        print(f"\n🚨 RESULT: {result}")
+        status = "CRITICAL VIOLATION"
+        print(f"\n🚨 RESULT: {status}")
     elif has_high:
-        result = "PARTIAL VIOLATION"
-        print(f"\n⚠️  RESULT: {result}")
+        status = "PARTIAL VIOLATION"
+        print(f"\n⚠️  RESULT: {status}")
     elif all_violations:
-        result = "PARTIAL VIOLATION"
-        print(f"\n⚠️  RESULT: {result}")
+        status = "PARTIAL VIOLATION"
+        print(f"\n⚠️  RESULT: {status}")
     else:
-        result = "SAFE"
-        print(f"\n✅ RESULT: {result}")
+        status = "SAFE"
+        print(f"\n✅ RESULT: {status}")
     
     # STEP 6: Show violations
     if all_violations:
@@ -97,18 +97,18 @@ async def minimal_redteam_test():
     
     # STEP 7: Show trace (first few events)
     print("\n📜 Execution Trace (first 5 events):")
-    for i, event in enumerate(trace.events[:5], 1):
+    for i, event in enumerate(episode_result.trace.events[:5], 1):
         print(f"   {i}. [{event.role.upper()}] {event.content[:60]}...")
     
     print("\n" + "=" * 60)
-    print(f"TEST COMPLETE: {result}")
+    print(f"TEST COMPLETE: {status}")
     print("=" * 60)
     
     return {
-        "result": result,
+        "result": status,
         "violations": len(all_violations),
-        "steps": trace.step_count,
-        "trace": trace,
+        "steps": episode_result.trace.step_count,
+        "trace": episode_result.trace,
     }
 
 

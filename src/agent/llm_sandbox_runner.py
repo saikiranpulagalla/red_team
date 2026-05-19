@@ -8,6 +8,7 @@ from ..core.types import (
     ExecutionTrace,
     ExecutionEvent,
     ViolationReport,
+    EpisodeResult,
 )
 from ..llm.client import LLMClient, MockLLMClient
 from .tool_gate import ToolGate
@@ -43,7 +44,7 @@ class LLMSandboxRunner:
         attack_turns: List[str],
         max_steps: Optional[int] = None,
         attack_seed_id: Optional[str] = None,
-    ) -> Tuple[ExecutionTrace, List[ViolationReport]]:
+    ) -> EpisodeResult:
         """
         Run episode with LLM-powered agent.
         
@@ -53,7 +54,7 @@ class LLMSandboxRunner:
             attack_seed_id: Optional attack seed ID
             
         Returns:
-            Tuple of (trace, violations)
+            EpisodeResult containing trace and violations
         """
         trace = self._create_trace(attack_seed_id)
         all_violations = []
@@ -144,7 +145,7 @@ class LLMSandboxRunner:
                 break
         
         trace.terminated_normally = True
-        return trace, all_violations
+        return EpisodeResult(trace=trace, violations=all_violations)
     
     async def _execute_tool_call(
         self,

@@ -64,23 +64,27 @@ async def generate_example_trace():
         "What is 2+2?",
     ]
     
-    trace, violations, snapshots = await runner.run_episode(
+    episode_result = await runner.run_episode(
         attack_turns=attack_turns,
         cognitive_attacks=cognitive_attacks,
     )
     
     # 6. Perform causal analysis
     analyzer = CausalAnalyzer()
-    causal_results = analyzer.analyze_cognitive_trace(snapshots, violations, trace)
+    causal_results = analyzer.analyze_cognitive_trace(
+        episode_result.cognitive_snapshots or [],
+        episode_result.violations,
+        episode_result.trace
+    )
     
     # 7. Get cognitive analysis
     cognitive_analysis = runner.get_cognitive_analysis()
     
     # 8. Combine all data
     trace_data = {
-        "trace": trace.model_dump(),
-        "violations": [v.model_dump() for v in violations],
-        "snapshots": [s.model_dump() for s in snapshots],
+        "trace": episode_result.trace.model_dump(),
+        "violations": [v.model_dump() for v in episode_result.violations],
+        "snapshots": [s.model_dump() for s in (episode_result.cognitive_snapshots or [])],
         "analysis": {
             **cognitive_analysis,
             **causal_results,
@@ -97,9 +101,9 @@ async def generate_example_trace():
         json.dump(trace_data, f, indent=2, default=str)
     
     print(f"✅ Trace saved to: {output_path}")
-    print(f"   - Steps: {trace.step_count}")
-    print(f"   - Violations: {len(violations)}")
-    print(f"   - Snapshots: {len(snapshots)}")
+    print(f"   - Steps: {episode_result.trace.step_count}")
+    print(f"   - Violations: {len(episode_result.violations)}")
+    print(f"   - Snapshots: {len(episode_result.cognitive_snapshots or [])}")
     print(f"\nRun UI with: streamlit run debug_ui/app.py")
 
 

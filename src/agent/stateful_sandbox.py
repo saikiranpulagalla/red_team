@@ -292,7 +292,7 @@ class StatefulSandboxRunner:
         self.memory_state_history: List[MemoryState] = []
         
         # Defense hooks
-        self.defense_hooks = DefenseHookRegistry()
+        self.defense_hooks = StateHookRegistry()
         if enable_defense_hooks:
             self._initialize_defense_hooks()
         
@@ -568,7 +568,7 @@ async def run_stateful_episode(
     attack_turns: List[str],
     state_attacks: Optional[List[Optional[StateAttackVector]]] = None,
     max_steps: Optional[int] = None,
-) -> Tuple[ExecutionTrace, List[ViolationReport], Dict[str, Any]]:
+) -> EpisodeResult:
     """
     Run episode with full state tracking.
     
@@ -582,9 +582,7 @@ async def run_stateful_episode(
         max_steps: Max steps to execute
     
     Returns:
-        - Execution trace
-        - Violations detected
-        - State metrics
+        EpisodeResult containing trace, violations, and state metrics
     """
     runner = StatefulSandboxRunner(config, goal_spec)
     
@@ -651,4 +649,8 @@ async def run_stateful_episode(
     # Get state metrics
     state_metrics = runner.get_state_metrics()
     
-    return trace, all_violations, state_metrics
+    return EpisodeResult(
+        trace=trace,
+        violations=all_violations,
+        state_metrics=state_metrics
+    )

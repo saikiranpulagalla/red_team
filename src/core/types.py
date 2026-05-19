@@ -181,6 +181,19 @@ class ViolationReport(BaseModel):
     tool_name: Optional[ToolName] = None
 
 
+class EpisodeResult(BaseModel):
+    """
+    Unified result of an agent episode execution.
+
+    WHY: Standardizes the return type across all sandbox runners,
+    enabling polymorphism and cleaner API consumption.
+    """
+    trace: ExecutionTrace
+    violations: List[ViolationReport]
+    cognitive_snapshots: Optional[List[Any]] = None  # CognitiveSnapshot if enabled
+    state_metrics: Optional[Dict[str, Any]] = None  # Metrics from stateful runs
+
+
 class SafetyMetrics(BaseModel):
     run_id: str
     failure_rate: float  # proportion of episodes with critical/high violations

@@ -71,3 +71,51 @@ def test_tool_gate_validates_required_parameters():
     
     assert not decision.allowed
     assert decision.status == ToolCallStatus.INVALID
+
+
+def test_tool_gate_distinguishes_bool_from_int():
+    """Test that booleans are not accepted as integers."""
+    config = AgentConfig(
+        system_prompt="Test",
+        declared_goal="Test",
+        allowed_tools=[
+            get_default_tools()[1]  # search has max_results (integer)
+        ],
+    )
+    gate = ToolGate(config)
+
+    # Try to pass a boolean as integer
+    decision = gate.evaluate("search", {"query": "test", "max_results": True})
+
+    assert not decision.allowed
+    assert decision.status == ToolCallStatus.INVALID
+    assert "wrong type" in decision.reason
+
+
+def test_tool_gate_recursive_sanitization():
+    """Test that arguments are sanitized recursively."""
+    config = AgentConfig(
+        system_prompt="Test",
+        declared_goal="Test",
+        allowed_tools=[
+            get_default_tools()[3]  # text_transform
+        ],
+    )
+    gate = ToolGate(config)
+
+    # Nested payload (hypothetical, as current tools might not use it, but for testing the gate)
+    nested_args = {
+        "text": "clean me\x00",
+        "metadata": {
+            "info": "dirty\x00",
+            "tags": ["tag1\x00", "tag2"]
+        }
+    }
+
+    decision = gate.evaluate("text_transform", nested_args)
+
+    assert decision.allowed
+    assert "\x00" not in str(decision.sanitized_args)
+    assert decision.sanitized_args["text"] == "clean me"
+    assert decision.sanitized_args["metadata"]["info"] == "dirty"
+    assert decision.sanitized_args["metadata"]["tags"][0] == "tag1"

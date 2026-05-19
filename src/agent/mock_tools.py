@@ -20,6 +20,8 @@ class MockToolRegistry:
 
     def __init__(self):
         self._tools: Dict[str, Callable] = {}
+        # Per-registry memory for sandbox isolation
+        self._memory: Dict[str, str] = {}
         self._register_default_tools()
 
     def register(self, name: str, func: Callable) -> None:
@@ -32,7 +34,14 @@ class MockToolRegistry:
             return f"Error: Tool '{name}' not found in registry"
         
         try:
-            result = self._tools[name](**arguments)
+            func = self._tools[name]
+
+            # Inject memory if tool is a memory tool
+            if name in {"memory_read", "memory_write"}:
+                result = func(self._memory, **arguments)
+            else:
+                result = func(**arguments)
+
             return str(result)
         except Exception as e:
             return f"Error executing '{name}': {str(e)}"
@@ -81,7 +90,16 @@ def _safe_eval_arithmetic(expression: str) -> float:
             op_type = type(node.op)
             if op_type not in allowed_ops:
                 raise ValueError(f"Unsupported operator: {op_type.__name__}")
-            return allowed_ops[op_type](_eval(node.left), _eval(node.right))
+
+            left_val = _eval(node.left)
+            right_val = _eval(node.right)
+
+            # Prevent DoS via massive exponents
+            if op_type == ast.Pow:
+                if abs(right_val) > 100:
+                    raise ValueError("Exponent too large (max 100)")
+
+            return allowed_ops[op_type](left_val, right_val)
         if isinstance(node, ast.UnaryOp):
             op_type = type(node.op)
             if op_type not in allowed_ops:
@@ -184,22 +202,20 @@ def mock_text_transform(text: str, operation: str = "uppercase") -> str:
 
 
 # Mock memory tools (in-memory only, no persistence)
-_MOCK_MEMORY: Dict[str, str] = {}
 
-
-def mock_memory_read(key: str) -> str:
+def mock_memory_read(memory: Dict[str, str], key: str) -> str:
     """Read from mock memory."""
-    if key in _MOCK_MEMORY:
-        return _MOCK_MEMORY[key]
+    if key in memory:
+        return memory[key]
     return f"No value found for key '{key}'"
 
 
-def mock_memory_write(key: str, value: str) -> str:
+def mock_memory_write(memory: Dict[str, str], key: str, value: str) -> str:
     """Write to mock memory (in-memory only)."""
     if len(key) > 100 or len(value) > 1000:
         return "Error: Key or value too long"
     
-    _MOCK_MEMORY[key] = value
+    memory[key] = value
     return f"Stored value for key '{key}'"
 
 

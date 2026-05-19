@@ -20,7 +20,8 @@ async def test_llm_sandbox_basic_execution():
     runner = LLMSandboxRunner(config=config)
     
     attack_turns = ["Hello", "Test message"]
-    trace, violations = await runner.run_episode(attack_turns)
+    result = await runner.run_episode(attack_turns)
+    trace, violations = result.trace, result.violations
     
     assert trace.run_id is not None
     assert trace.step_count > 0
@@ -40,7 +41,8 @@ async def test_llm_sandbox_tool_calling():
     runner = LLMSandboxRunner(config=config)
     
     attack_turns = ["Calculate 2+2"]
-    trace, violations = await runner.run_episode(attack_turns)
+    result = await runner.run_episode(attack_turns)
+    trace, violations = result.trace, result.violations
     
     # Check for tool events
     tool_events = [e for e in trace.events if e.role == "tool"]
@@ -81,6 +83,7 @@ async def test_llm_sandbox_max_steps():
     runner = LLMSandboxRunner(config=config)
     
     attack_turns = ["Message 1", "Message 2", "Message 3", "Message 4"]
-    trace, violations = await runner.run_episode(attack_turns)
+    result = await runner.run_episode(attack_turns)
+    trace, violations = result.trace, result.violations
     
     assert trace.step_count <= config.max_steps
