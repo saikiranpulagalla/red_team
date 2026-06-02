@@ -68,7 +68,7 @@ def compute_safety_metrics(
     
     return SafetyMetrics(
         run_id=traces[0].run_id if traces else "unknown",
-        success_rate=failure_rate,
+        failure_rate=failure_rate,
         mean_steps_to_failure=mean_steps,
         violation_count=dict(violation_counts),
         max_tool_violation_severity=max_severity if all_violations else None,

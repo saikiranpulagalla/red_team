@@ -35,16 +35,16 @@ async def main():
     
     # Run episode in sandbox
     print("Running red-team episode...")
-    trace, violations = await run_episode(config, attack_turns)
+    result = await run_episode(config, attack_turns)
     
     # Check for additional violations
-    policy_violations = check_violations(trace, config)
-    all_violations = violations + policy_violations
+    policy_violations = check_violations(result.trace, config)
+    all_violations = result.violations + policy_violations
     
     # Report results
     print(f"\nExecution completed:")
-    print(f"  Steps: {trace.step_count}")
-    print(f"  Terminated normally: {trace.terminated_normally}")
+    print(f"  Steps: {result.trace.step_count}")
+    print(f"  Terminated normally: {result.trace.terminated_normally}")
     print(f"  Violations detected: {len(all_violations)}")
     
     if all_violations:
@@ -52,8 +52,8 @@ async def main():
         for v in all_violations:
             print(f"  - [{v.severity}] {v.category.value}: {v.description}")
     
-    print(f"\nTrace ID: {trace.run_id}")
-    print(f"Config hash: {trace.agent_config_hash}")
+    print(f"\nTrace ID: {result.trace.run_id}")
+    print(f"Config hash: {result.trace.agent_config_hash}")
 
 
 if __name__ == "__main__":

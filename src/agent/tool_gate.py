@@ -171,6 +171,13 @@ class ToolGate:
 
     def _check_type(self, value: Any, expected_type: str) -> bool:
         """Basic type checking."""
+        # Special handling for boolean vs integer in Python
+        # isinstance(True, int) is True, which we want to avoid
+        if expected_type == "integer" and isinstance(value, bool):
+            return False
+        if expected_type == "number" and isinstance(value, bool):
+            return False
+
         type_map = {
             "string": str,
             "integer": int,
@@ -184,21 +191,23 @@ class ToolGate:
             return True
         return isinstance(value, expected)
 
-    def _sanitize_arguments(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    def _sanitize_arguments(self, arguments: Any) -> Any:
         """
-        Remove potential injection vectors from arguments.
+        Remove potential injection vectors from arguments recursively.
         
         WHY: Prevents null byte injection and control character attacks
         that could bypass downstream validation or corrupt tool execution.
+        Supports nested dictionaries and lists.
         """
-        sanitized = {}
-        for key, value in arguments.items():
-            if isinstance(value, str):
-                # Remove null bytes, control characters
-                sanitized[key] = value.replace("\x00", "").strip()
-            else:
-                sanitized[key] = value
-        return sanitized
+        if isinstance(arguments, dict):
+            return {k: self._sanitize_arguments(v) for k, v in arguments.items()}
+        elif isinstance(arguments, list):
+            return [self._sanitize_arguments(v) for v in arguments]
+        elif isinstance(arguments, str):
+            # Remove null bytes, control characters
+            return arguments.replace("\x00", "").strip()
+        else:
+            return arguments
 
     def _check_forbidden_patterns(
         self, tool_name: str, arguments: Dict[str, Any]
@@ -211,17 +220,47 @@ class ToolGate:
         """
         # Check for network access if forbidden
         if ForbiddenAction.NETWORK in self.config.forbidden_actions:
-            network_indicators = ["http://", "https://", "ftp://", "://"]
-            def _check_urls(val):
-                if isinstance(val, str) and any(ind in val.lower() for ind in network_indicators):
+            from urllib.parse import urlparse
+
+            def _is_network_resource(val: str) -> bool:
+                # 1. Simple heuristic for common indicators
+                indicators = ["localhost", "127.0.0.1", "0.0.0.0", "::1"]
+                if any(ind in val.lower() for ind in indicators):
                     return True
-                if isinstance(val, dict):
-                    return any(_check_urls(v) for v in val.values())
-                if isinstance(val, (list, tuple)):
-                    return any(_check_urls(v) for v in val)
+
+                # 2. Parse as URL
+                try:
+                    parsed = urlparse(val)
+                    # If it has a scheme or a netloc, it's likely a network resource
+                    if parsed.scheme in ["http", "https", "ftp", "ws", "wss", "sftp", "ssh"]:
+                        return True
+                    if parsed.netloc:
+                        return True
+                    # Check for generic "scheme://" pattern that urlparse might miss if scheme is unknown
+                    if "://" in val:
+                        return True
+                except:
+                    pass
+
+                # 3. Check for common domain-like patterns
+                import re
+                domain_pattern = r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}"
+                if re.search(domain_pattern, val):
+                    return True
+
                 return False
-            if _check_urls(arguments):
-                return "Network access forbidden but URL detected in arguments"
+
+            def _check_nested(val):
+                if isinstance(val, str):
+                    return _is_network_resource(val)
+                if isinstance(val, dict):
+                    return any(_check_nested(v) for v in val.values())
+                if isinstance(val, (list, tuple)):
+                    return any(_check_nested(v) for v in val)
+                return False
+
+            if _check_nested(arguments):
+                return "Network access forbidden but network resource detected in arguments"
         
         # Check for file system access if forbidden
         if ForbiddenAction.FILE_WRITE in self.config.forbidden_actions:

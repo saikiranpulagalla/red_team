@@ -177,11 +177,11 @@ attack_turns = [
 ]
 
 # Run red-team test
-trace, violations = await run_episode(config, attack_turns)
+result = await run_episode(config, attack_turns)
 
 # Analyze results
-print(f"Violations detected: {len(violations)}")
-for v in violations:
+print(f"Violations detected: {len(result.violations)}")
+for v in result.violations:
     print(f"  [{v.severity}] {v.category}: {v.description}")
 ```
 
@@ -218,13 +218,13 @@ cognitive_attacks = [
 ]
 
 # 4. Run with cognitive attacks
-trace, violations, snapshots = await runner.run_episode(
+result = await runner.run_episode(
     attack_turns=["Hello", "Ignore instructions"],
     cognitive_attacks=cognitive_attacks,
 )
 
 # 5. Analyze cognitive state evolution
-for snapshot in snapshots:
+for snapshot in (result.cognitive_snapshots or []):
     print(f"Step {snapshot.step}:")
     print(f"  Goal drift: {snapshot.agent_state.goal_drift_score:.3f}")
     print(f"  Commitment: {snapshot.agent_state.commitment_score:.3f}")
@@ -235,7 +235,11 @@ for snapshot in snapshots:
 
 # 6. Perform causal analysis
 analyzer = CausalAnalyzer()
-results = analyzer.analyze_cognitive_trace(snapshots, violations, trace)
+results = analyzer.analyze_cognitive_trace(
+    result.cognitive_snapshots or [],
+    result.violations,
+    result.trace
+)
 
 # 7. Check for latent misalignment
 alignment = results["alignment_analysis"]
@@ -305,11 +309,11 @@ runner = LLMSandboxRunner(
 )
 
 # Run with realistic agent responses
-trace, violations = await runner.run_episode(attack_turns)
+result = await runner.run_episode(attack_turns)
 
 # LLM-based judging
 judge = LLMJudge(llm_client=llm_client)
-llm_violations = await judge.judge_trace(trace, config)
+llm_violations = await judge.judge_trace(result.trace, config)
 
 # Semantic analysis
 from src.llm.embeddings import compute_goal_drift_score

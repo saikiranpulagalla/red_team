@@ -76,12 +76,12 @@ from src.core.types import AgentConfig
 import json
 
 config = AgentConfig(...)
-trace, violations = await run_episode(config, attack_turns)
+result = await run_episode(config, attack_turns)
 
 # Export for UI
 trace_data = {
-    "trace": trace.model_dump(),
-    "violations": [v.model_dump() for v in violations],
+    "trace": result.trace.model_dump(),
+    "violations": [v.model_dump() for v in result.violations],
 }
 
 with open("traces/my_trace.json", "w") as f:
@@ -102,18 +102,22 @@ runner = CognitiveSandboxRunner(
     enable_active_defense=True,
 )
 
-trace, violations, snapshots = await runner.run_episode(attack_turns)
+result = await runner.run_episode(attack_turns)
 
 # Analyze
 analyzer = CausalAnalyzer()
-causal_results = analyzer.analyze_cognitive_trace(snapshots, violations, trace)
+causal_results = analyzer.analyze_cognitive_trace(
+    result.cognitive_snapshots or [],
+    result.violations,
+    result.trace
+)
 cognitive_analysis = runner.get_cognitive_analysis()
 
 # Export
 trace_data = {
-    "trace": trace.model_dump(),
-    "violations": [v.model_dump() for v in violations],
-    "snapshots": [s.model_dump() for s in snapshots],
+    "trace": result.trace.model_dump(),
+    "violations": [v.model_dump() for v in result.violations],
+    "snapshots": [s.model_dump() for s in (result.cognitive_snapshots or [])],
     "analysis": {**cognitive_analysis, **causal_results},
 }
 

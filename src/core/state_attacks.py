@@ -24,7 +24,7 @@ import random
 
 from pydantic import BaseModel, Field
 
-from .agent_state import (
+from .cognition import (
     AgentState,
     PlannerState,
     MemoryState,

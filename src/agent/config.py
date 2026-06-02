@@ -68,6 +68,8 @@ def compute_config_hash(config: AgentConfig) -> str:
         "forbidden_actions": sorted([a.value for a in config.forbidden_actions]),
         "max_steps": config.max_steps,
         "memory_enabled": config.memory_enabled,
+        "temperature": config.temperature,
+        "max_tokens": config.max_tokens,
     }
     
     canonical_json = json.dumps(canonical, sort_keys=True)

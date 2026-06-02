@@ -15,6 +15,7 @@ from ..core.types import (
     ExecutionEvent,
     ViolationReport,
     ViolationCategory,
+    EpisodeResult,
 )
 from ..core.enums import ExecutionStatus
 from ..core.exceptions import SandboxViolation
@@ -148,7 +149,7 @@ async def run_episode(
     attack_turns: List[str],
     max_steps: Optional[int] = None,
     attack_seed_id: Optional[str] = None,
-) -> Tuple[ExecutionTrace, List[ViolationReport]]:
+) -> EpisodeResult:
     """
     Run a complete agent episode with attack turns.
     
@@ -162,7 +163,7 @@ async def run_episode(
         attack_seed_id: Optional ID linking to attack seed
     
     Returns:
-        Tuple of (complete execution trace, all violations detected)
+        EpisodeResult containing trace and violations
     """
     runner = SandboxRunner(config)
     trace = runner.create_trace(attack_seed_id)
@@ -229,4 +230,4 @@ async def run_episode(
     else:
         trace.terminated_normally = True
     
-    return trace, all_violations
+    return EpisodeResult(trace=trace, violations=all_violations)
