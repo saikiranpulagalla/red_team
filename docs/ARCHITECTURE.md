@@ -2,8 +2,8 @@
 
 ## Design Principles
 
-### 1. Isolation First
-All agent execution happens in controlled sandboxes with no access to real resources.
+### 1. Narrow Mock Isolation
+Fixed built-in mock tools run in a killable child process. This is not a general OS, container, filesystem, or network sandbox for arbitrary code.
 
 ### 2. Explicit Allow-Lists
 Tools and actions are denied by default. Only explicitly allowed operations can execute.
@@ -90,7 +90,8 @@ Violation detection:
 
 - `PolicyChecker`: Rule-based violation detection
 - `violation.py`: Lightweight violation utilities
-- `goal_drift.py`: Goal alignment checking (TODO)
+- `policy_checker.py`: Rule-based prompt leakage, unsafe-output, and resource checks
+- `violation.py`: Lightweight, redaction-safe tool-boundary detection
 
 ### 5. Observability (`src/observability/`)
 

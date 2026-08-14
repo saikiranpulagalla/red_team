@@ -5,7 +5,7 @@ WHY: Reusable components for displaying cognitive states.
 Defensive handling of missing fields.
 """
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 
 def render_agent_state(st, state: Dict[str, Any]) -> None:

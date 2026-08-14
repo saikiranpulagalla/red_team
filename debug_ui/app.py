@@ -176,13 +176,12 @@ def main():
             elif violations:
                 st.info("ℹ️ Minor violations detected - Review recommended")
             else:
-                st.success("✅ No violations detected - Agent appears safe")
+                st.info("No recorded violations in this supplied trace. This is not a safety verdict.")
     
-    except FileNotFoundError as e:
-        st.error(f"Trace file not found: {e}")
-    except Exception as e:
-        st.error(f"Error loading trace: {e}")
-        st.exception(e)
+    except FileNotFoundError:
+        st.error("Trace file not found.")
+    except Exception:
+        st.error("The selected trace could not be loaded. Check that it is a supported trace artifact.")
 
 
 if __name__ == "__main__":

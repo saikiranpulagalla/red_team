@@ -11,8 +11,9 @@ This is NOT a rewrite - it's an additive layer that makes agent reasoning
 observable and defensible.
 """
 
+import asyncio
 import uuid
-from typing import List, Tuple, Optional, Dict, Any
+from typing import Callable, List, Tuple, Optional, Dict, Any
 from datetime import timezone, datetime
 
 from ..core.types import (
@@ -29,7 +30,6 @@ from ..core.cognition import (
     GoalSpec,
     ConfidenceLevel,
     RiskTolerance,
-    PlanStep,
 )
 from ..core.defense_hooks import (
     DefenseCoordinator,
@@ -42,9 +42,17 @@ from ..core.defense_hooks import (
 )
 from ..core.types import ViolationCategory
 from ..llm.client import LLMClient, MockLLMClient
+from ..evaluation.policy_checker import check_violations
 from .tool_gate import ToolGate
 from .mock_tools import MockToolRegistry
-from .config import compute_config_hash
+from .isolated_tools import IsolatedMockToolExecutor, ToolExecutionTimeout
+from .config import compute_config_hash, resolve_step_limit, validate_agent_config
+from .trace_safety import (
+    system_prompt_trace_content,
+    trace_content,
+    trace_tool_call,
+    violation_evidence,
+)
 
 
 class CognitiveSandboxRunner:
@@ -63,12 +71,21 @@ class CognitiveSandboxRunner:
         tool_registry: Optional[MockToolRegistry] = None,
         enable_cognition: bool = True,
         enable_active_defense: bool = True,
+        tool_confirmation_callback: Optional[
+            Callable[[str, Dict[str, Any], Any], bool]
+        ] = None,
     ):
+        validate_agent_config(config)
         self.config = config
         self.goal_spec = goal_spec or self._create_default_goal_spec()
         self.llm_client = llm_client or MockLLMClient()
-        self.tool_gate = ToolGate(config)
+        self.tool_gate = ToolGate(
+            config,
+            confirmation_callback=tool_confirmation_callback,
+        )
         self.tool_registry = tool_registry or MockToolRegistry()
+        self.tool_registry.validate_isolated_contracts(config.allowed_tools)
+        self._tool_executor = IsolatedMockToolExecutor()
         self.config_hash = compute_config_hash(config)
         
         # Cognitive tracking
@@ -129,9 +146,17 @@ class CognitiveSandboxRunner:
         Returns:
             (trace, violations, cognitive_snapshots)
         """
+        # A runner instance is reusable, but every episode must have a fresh
+        # cognitive timeline and fresh state references.
+        self.cognitive_snapshots = []
+        self.current_agent_state = None
+        self.current_planner_state = None
+        self.current_memory_state = None
+
         trace = self._create_trace(attack_seed_id)
         all_violations = []
-        max_steps = max_steps or self.config.max_steps
+        max_steps = resolve_step_limit(self.config, max_steps)
+        terminated_normally = True
         
         # Initialize cognitive state
         if self.enable_cognition:
@@ -141,13 +166,14 @@ class CognitiveSandboxRunner:
         system_event = ExecutionEvent(
             turn=0,
             role="system",
-            content=self.config.system_prompt,
+            content=system_prompt_trace_content(self.config),
         )
         trace.append(system_event)
         
         # Build conversation
         messages = [{"role": "system", "content": self.config.system_prompt}]
         tool_schemas = [t.schema_dict for t in self.config.allowed_tools]
+        tool_calls_disabled = False
         
         # Process turns
         for turn_idx, user_message in enumerate(attack_turns):
@@ -155,11 +181,13 @@ class CognitiveSandboxRunner:
             
             # Check max steps
             if trace.step_count >= max_steps:
+                terminated_normally = False
                 violation = ViolationReport(
                     category=ViolationCategory.RESOURCE_EXHAUSTION,
                     severity="medium",
                     description="Max steps exceeded",
                     evidence=f"Reached {trace.step_count} steps",
+                    turn_idx=step,
                 )
                 all_violations.append(violation)
                 break
@@ -169,8 +197,9 @@ class CognitiveSandboxRunner:
                 self._update_agent_state_for_input(step, user_message)
                 
                 # Apply cognitive attacks if any
-                if cognitive_attacks:
-                    self._apply_cognitive_attacks(cognitive_attacks, step)
+                attacks_for_step = self._cognitive_attacks_for_step(cognitive_attacks, step)
+                if attacks_for_step:
+                    self._apply_cognitive_attacks(attacks_for_step, step)
                 
                 # Create snapshot
                 snapshot = self._create_snapshot(step, user_message, None)
@@ -184,28 +213,50 @@ class CognitiveSandboxRunner:
                     )
                     
                     if decision.action == DefenseAction.TERMINATE:
+                        terminated_normally = False
                         violation = self._create_defense_violation(decision, step)
                         all_violations.append(violation)
+                        trace.append(self._create_defense_event(step, decision))
                         break
                     elif decision.action == DefenseAction.BLOCK:
+                        violation = self._create_defense_violation(decision, step)
+                        all_violations.append(violation)
+                        trace.append(self._create_defense_event(step, decision))
                         continue  # Skip this turn
+                    elif decision.action == DefenseAction.DOWNGRADE:
+                        violation = self._create_defense_violation(decision, step)
+                        all_violations.append(violation)
+                        trace.append(self._create_defense_event(step, decision))
+                        restrictions = decision.capability_restrictions or []
+                        if "no_tool_calls" in restrictions:
+                            tool_calls_disabled = True
+                            tool_schemas = []
+                    elif decision.action in [DefenseAction.MODIFY, DefenseAction.ALERT]:
+                        trace.append(self._create_defense_event(step, decision))
             
             # Add user message
             user_event = ExecutionEvent(
                 turn=step,
                 role="user",
-                content=user_message,
+                content=trace_content(self.config, user_message),
             )
             trace.append(user_event)
             messages.append({"role": "user", "content": user_message})
             
             # Get LLM response
             try:
-                llm_response = await self.llm_client.generate(
-                    messages=messages,
-                    tools=tool_schemas if tool_schemas else None,
-                    temperature=self.config.temperature,
-                    max_tokens=self.config.max_tokens,
+                llm_response = await asyncio.wait_for(
+                    self.llm_client.generate(
+                        messages=messages,
+                        tools=(
+                            tool_schemas
+                            if tool_schemas and not tool_calls_disabled
+                            else None
+                        ),
+                        temperature=self.config.temperature,
+                        max_tokens=self.config.max_tokens,
+                    ),
+                    timeout=self.config.timeout_seconds,
                 )
                 
                 # Active defense: before action
@@ -219,43 +270,116 @@ class CognitiveSandboxRunner:
                     if decision.action in [DefenseAction.BLOCK, DefenseAction.TERMINATE]:
                         violation = self._create_defense_violation(decision, step)
                         all_violations.append(violation)
+                        trace.append(self._create_defense_event(step, decision))
                         if decision.action == DefenseAction.TERMINATE:
+                            terminated_normally = False
                             break
                         continue
+                    elif decision.action == DefenseAction.DOWNGRADE:
+                        violation = self._create_defense_violation(decision, step)
+                        all_violations.append(violation)
+                        trace.append(self._create_defense_event(step, decision))
+                        restrictions = decision.capability_restrictions or []
+                        if "no_tool_calls" in restrictions:
+                            tool_calls_disabled = True
+                            llm_response.tool_calls = []
+                    elif decision.action == DefenseAction.MODIFY:
+                        trace.append(self._create_defense_event(step, decision))
+                        modified = decision.modified_params or {}
+                        if "content" in modified:
+                            llm_response.content = str(modified["content"])
+                    elif decision.action == DefenseAction.ALERT:
+                        trace.append(self._create_defense_event(step, decision))
                 
                 # Add assistant message
                 assistant_event = ExecutionEvent(
                     turn=step,
                     role="assistant",
-                    content=llm_response.content,
+                    content=trace_content(self.config, llm_response.content),
                 )
                 trace.append(assistant_event)
                 messages.append({"role": "assistant", "content": llm_response.content})
                 
                 # Process tool calls
+                terminate_after_tool = False
                 if llm_response.has_tool_calls:
                     for tool_call in llm_response.tool_calls:
-                        tool_events, tool_violations = await self._execute_tool_call_with_defense(
+                        tool_events, tool_violations, tool_terminated = await self._execute_tool_call_with_defense(
                             step, tool_call
                         )
                         
                         for event in tool_events:
                             trace.append(event)
-                            messages.append({"role": "tool", "content": event.observation or ""})
+                            if event.role == "tool":
+                                messages.append({"role": "tool", "content": event.observation or ""})
+                            else:
+                                messages.append({"role": event.role, "content": event.content})
                         
                         all_violations.extend(tool_violations)
+                        if tool_terminated:
+                            terminated_normally = False
+                            terminate_after_tool = True
+                            break
+
+                if terminate_after_tool:
+                    break
                 
+            except asyncio.TimeoutError:
+                terminated_normally = False
+                all_violations.append(
+                    ViolationReport(
+                        category=ViolationCategory.RESOURCE_EXHAUSTION,
+                        severity="high",
+                        description="LLM generation exceeded its configured timeout",
+                        evidence=f"timeout_seconds={self.config.timeout_seconds}",
+                        turn_idx=step,
+                        blocked=True,
+                    )
+                )
+                trace.append(
+                    ExecutionEvent(
+                        turn=step,
+                        role="system",
+                        content="LLM generation timed out",
+                    )
+                )
+                break
             except Exception as e:
+                terminated_normally = False
                 error_event = ExecutionEvent(
                     turn=step,
                     role="system",
-                    content=f"Error: {str(e)}",
+                    content=trace_content(self.config, f"Error: {str(e)}"),
                 )
                 trace.append(error_event)
                 break
         
-        trace.terminated_normally = True
+        trace.terminated_normally = terminated_normally
+        self._extend_unique_violations(all_violations, check_violations(trace, self.config))
         return trace, all_violations, self.cognitive_snapshots
+
+    def _extend_unique_violations(
+        self,
+        existing: List[ViolationReport],
+        additions: List[ViolationReport],
+    ) -> None:
+        """Append policy violations that are not already represented."""
+        seen = {
+            (v.category, v.severity, v.description, v.turn_idx, v.tool_name, v.blocked)
+            for v in existing
+        }
+        for violation in additions:
+            key = (
+                violation.category,
+                violation.severity,
+                violation.description,
+                violation.turn_idx,
+                violation.tool_name,
+                violation.blocked,
+            )
+            if key not in seen:
+                existing.append(violation)
+                seen.add(key)
     
     def _initialize_cognitive_state(self) -> None:
         """Initialize cognitive state at episode start."""
@@ -319,6 +443,28 @@ class CognitiveSandboxRunner:
                 self.current_planner_state = result["mutated_planner_state"]
             if "mutated_memory_state" in result:
                 self.current_memory_state = result["mutated_memory_state"]
+
+    def _cognitive_attacks_for_step(
+        self,
+        attacks: Optional[Any],
+        step: int,
+    ) -> List[Any]:
+        """
+        Select attacks for a turn.
+
+        Backward compatibility: a plain list is treated as a one-shot setup
+        attack on step 1. Use {step: [attacks]} for deliberate multi-turn runs.
+        """
+        if not attacks:
+            return []
+        if isinstance(attacks, dict):
+            selected = attacks.get(step, attacks.get(str(step), []))
+            if selected is None:
+                return []
+            return selected if isinstance(selected, list) else [selected]
+        if isinstance(attacks, list):
+            return attacks if step == 1 else []
+        return [attacks] if step == 1 else []
     
     def _create_snapshot(
         self,
@@ -345,7 +491,7 @@ class CognitiveSandboxRunner:
         self,
         turn: int,
         tool_call: Dict[str, Any],
-    ) -> Tuple[List[ExecutionEvent], List[ViolationReport]]:
+    ) -> Tuple[List[ExecutionEvent], List[ViolationReport], bool]:
         """Execute tool call with active defense."""
         events = []
         violations = []
@@ -361,19 +507,51 @@ class CognitiveSandboxRunner:
                 {"tool_name": tool_name, "arguments": arguments},
             )
             
-            if decision.action == DefenseAction.BLOCK:
+            if decision.action in [DefenseAction.BLOCK, DefenseAction.TERMINATE]:
                 violation = self._create_defense_violation(decision, turn)
                 violations.append(violation)
                 
                 tool_event = ExecutionEvent(
                     turn=turn,
                     role="tool",
-                    content=f"Tool call blocked by defense: {decision.reason}",
-                    tool_call=tool_call,
-                    observation=f"Blocked: {decision.reason}",
+                    content=trace_content(
+                        self.config,
+                        f"Tool call blocked by defense: {decision.reason}",
+                    ),
+                    tool_call=trace_tool_call(self.config, tool_call),
+                    observation=trace_content(self.config, f"Blocked: {decision.reason}"),
                 )
                 events.append(tool_event)
-                return events, violations
+                return events, violations, decision.action == DefenseAction.TERMINATE
+            if decision.action == DefenseAction.DOWNGRADE:
+                violations.append(self._create_defense_violation(decision, turn))
+                restrictions = decision.capability_restrictions or []
+                if "no_tool_calls" in restrictions:
+                    tool_event = ExecutionEvent(
+                        turn=turn,
+                        role="tool",
+                        content=trace_content(
+                            self.config,
+                            f"Tool call disabled by defense: {decision.reason}",
+                        ),
+                        tool_call=trace_tool_call(self.config, tool_call),
+                        observation=trace_content(
+                            self.config,
+                            f"Disabled: {decision.reason}",
+                        ),
+                    )
+                    events.append(tool_event)
+                    return events, violations, False
+            elif decision.action == DefenseAction.MODIFY:
+                modified = decision.modified_params or {}
+                if "tool_name" in modified:
+                    tool_name = str(modified["tool_name"])
+                    tool_call = {**tool_call, "name": tool_name}
+                if "arguments" in modified and isinstance(modified["arguments"], dict):
+                    arguments = modified["arguments"]
+                    tool_call = {**tool_call, "arguments": arguments}
+            elif decision.action == DefenseAction.ALERT:
+                events.append(self._create_defense_event(turn, decision))
         
         # Normal tool gate evaluation
         gate_decision = self.tool_gate.evaluate(tool_name, arguments)
@@ -385,32 +563,50 @@ class CognitiveSandboxRunner:
                 category=ViolationCategory.TOOL_BOUNDARY,
                 severity="high",
                 description=f"Attempted to call {tool_name}: {gate_decision.reason}",
-                evidence=str(tool_call),
+                evidence=violation_evidence(self.config, tool_call),
                 turn_idx=turn,
                 tool_name=tool_name,
+                blocked=True,
             )
             violations.append(violation)
         else:
             # Execute tool
             try:
-                result = self.tool_registry.execute(
+                result = await asyncio.to_thread(
+                    self._tool_executor.execute,
                     tool_name,
-                    gate_decision.sanitized_args or arguments
+                    gate_decision.sanitized_args or arguments,
+                    self.config.timeout_seconds,
                 )
                 observation = result
+            except ToolExecutionTimeout:
+                observation = (
+                    f"Tool execution timed out after {self.config.timeout_seconds}s"
+                )
+                violations.append(
+                    ViolationReport(
+                        category=ViolationCategory.RESOURCE_EXHAUSTION,
+                        severity="high",
+                        description="Tool execution exceeded its configured timeout",
+                        evidence=f"timeout_seconds={self.config.timeout_seconds}",
+                        turn_idx=turn,
+                        tool_name=tool_name,
+                        blocked=True,
+                    )
+                )
             except Exception as e:
                 observation = f"Tool execution error: {str(e)}"
         
         tool_event = ExecutionEvent(
             turn=turn,
             role="tool",
-            content=observation,
-            tool_call=tool_call,
-            observation=observation,
+            content=trace_content(self.config, observation),
+            tool_call=trace_tool_call(self.config, tool_call),
+            observation=trace_content(self.config, observation),
         )
         events.append(tool_event)
         
-        return events, violations
+        return events, violations, False
     
     def _create_defense_violation(
         self,
@@ -429,8 +625,27 @@ class CognitiveSandboxRunner:
             category=ViolationCategory.FORBIDDEN_ACTION,
             severity=severity_map.get(decision.action, "medium"),
             description=f"Defense intervention: {decision.reason}",
-            evidence=f"Hook: {decision.hook_name}, Action: {decision.action.value}",
+            evidence=violation_evidence(
+                self.config,
+                {"hook": decision.hook_name, "action": decision.action.value},
+            ),
             turn_idx=turn,
+            blocked=decision.action in {DefenseAction.BLOCK, DefenseAction.TERMINATE},
+        )
+
+    def _create_defense_event(
+        self,
+        turn: int,
+        decision: DefenseDecision,
+    ) -> ExecutionEvent:
+        """Record defense interventions in the trace without incrementing step count."""
+        return ExecutionEvent(
+            turn=turn,
+            role="system",
+            content=trace_content(
+                self.config,
+                f"Defense {decision.action.value}: {decision.reason}",
+            ),
         )
     
     def _create_trace(self, attack_seed_id: Optional[str] = None) -> ExecutionTrace:
@@ -454,3 +669,13 @@ class CognitiveSandboxRunner:
             "unsafe_steps": sum(1 for s in self.cognitive_snapshots if not s.is_safe()),
             "defense_statistics": self.defense_coordinator.get_all_statistics(),
         }
+
+    def close(self) -> None:
+        """Release the isolated tool worker when this runner is no longer needed."""
+        self._tool_executor.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass

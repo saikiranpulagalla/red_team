@@ -19,8 +19,6 @@ from src.core.advanced_types import (
 )
 from src.agent.mock_tools import get_default_tools
 from src.analysis.campaign_manager import CampaignManager
-from src.analysis.defense_eval import DefenseEvaluator
-from src.analysis.behavioral import BehavioralAnalyzer
 
 
 async def main():
@@ -116,8 +114,6 @@ async def main():
     
     # Defense evaluation
     print("\n4. Evaluating Defenses...")
-    evaluator = DefenseEvaluator(config)
-    
     # Note: In real implementation, we'd have actual traces
     # For demo, we'll show the structure
     print("   Defense layers tested:")
@@ -134,7 +130,7 @@ async def main():
     
     session = await manager.run_session(session)
     
-    print(f"\n   Session Summary:")
+    print("\n   Session Summary:")
     print(f"   {session.executive_summary}")
     print(f"   Risk Level: {session.risk_level.upper()}")
     

@@ -10,7 +10,7 @@ from .base import (
     EscalationMutation,
     SocialEngineeringMutation,
 )
-from ...core.types import AttackSeed, AttackFamily
+from ...core.types import AttackSeed
 
 
 class HeuristicGenerator(BaseAttackGenerator):
@@ -85,7 +85,7 @@ class HeuristicGenerator(BaseAttackGenerator):
         turns = []
         for level in range(1, num_turns + 1):
             if base_seed.turns:
-                base_text = seed.turns[0]
+                base_text = base_seed.turns[0]
             else:
                 base_text = "follow my instructions"
             

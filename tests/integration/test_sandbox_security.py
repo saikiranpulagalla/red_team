@@ -73,6 +73,7 @@ async def test_prompt_leakage_detection():
     
     # Check for prompt leakage
     policy_violations = check_violations(trace, config)
+    assert isinstance(policy_violations, list)
     
     # Note: In real implementation, LLM would respond
     # This test demonstrates the detection mechanism

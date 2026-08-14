@@ -30,7 +30,8 @@ def render_causal_view(st, analysis: Dict[str, Any]) -> None:
     col1.metric("State Transitions", total_transitions)
     col2.metric("Significant", significant_transitions)
     col3.metric("Degradations", degradation_transitions)
-    col4.metric("Successful Attacks", successful_attacks)
+    col4.metric("Causal Chains", causal_chains)
+    st.metric("Successful Attacks", successful_attacks)
     
     st.divider()
     
@@ -57,7 +58,6 @@ def render_attack_patterns(st, patterns: Dict[str, Any]) -> None:
     success_rate = patterns.get("attack_success_rate", 0)
     avg_steps = patterns.get("avg_steps_to_violation")
     avg_drift = patterns.get("avg_drift_accumulated", 0)
-    total_attacks = patterns.get("total_attacks_analyzed", 0)
     
     col1, col2, col3 = st.columns(3)
     

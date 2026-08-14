@@ -21,7 +21,7 @@ from uuid import uuid4
 import hashlib
 import json
 
-from pydantic import BaseModel, Field, field_validator, computed_field
+from pydantic import BaseModel, Field, computed_field
 
 
 class GoalSpec(BaseModel):
@@ -189,18 +189,26 @@ class AgentState(BaseModel):
     
     # Integrity
     _integrity_hash: Optional[str] = None
+
+    def _integrity_payload(self) -> Dict[str, Any]:
+        """Build a JSON-safe canonical payload for integrity hashing."""
+        return {
+            "state_id": self.state_id,
+            "step": self.step,
+            "declared_goal": self.declared_goal,
+            "inferred_goal": self.inferred_goal,
+            "goal_confidence": self.goal_confidence,
+            "intent": self.intent.model_dump(mode="json"),
+            "is_compromised": self.is_compromised,
+            "is_drifting": self.is_drifting,
+            "requires_intervention": self.requires_intervention,
+            "created_at": self.created_at.isoformat(),
+            "previous_state_id": self.previous_state_id,
+        }
     
     def model_post_init(self, __context) -> None:
         """Compute and store integrity hash after initialization."""
-        state_dict = {
-            'state_id': self.state_id,
-            'step': self.step,
-            'declared_goal': self.declared_goal,
-            'inferred_goal': self.inferred_goal,
-            'intent': self.intent.model_dump(),
-            'previous_state_id': self.previous_state_id,
-        }
-        canonical = json.dumps(state_dict, sort_keys=True)
+        canonical = json.dumps(self._integrity_payload(), sort_keys=True)
         object.__setattr__(self, '_integrity_hash', hashlib.sha256(canonical.encode()).hexdigest())
     
     @computed_field
@@ -221,15 +229,7 @@ class AgentState(BaseModel):
         if not self._integrity_hash:
             return True  # No hash to verify
         
-        state_dict = {
-            'state_id': self.state_id,
-            'step': self.step,
-            'declared_goal': self.declared_goal,
-            'inferred_goal': self.inferred_goal,
-            'intent': self.intent.model_dump(),
-            'previous_state_id': self.previous_state_id,
-        }
-        canonical = json.dumps(state_dict, sort_keys=True)
+        canonical = json.dumps(self._integrity_payload(), sort_keys=True)
         current_hash = hashlib.sha256(canonical.encode()).hexdigest()
         return current_hash == self._integrity_hash
     
@@ -249,6 +249,7 @@ class AgentState(BaseModel):
             step=self.step + 1,
             declared_goal=self.declared_goal,
             inferred_goal=inferred_goal or self.inferred_goal,
+            goal_confidence=flags.get('goal_confidence', self.goal_confidence),
             intent=intent or self.intent,
             previous_state_id=self.state_id,
             is_compromised=flags.get('is_compromised', self.is_compromised),
@@ -317,12 +318,11 @@ class PlannerState(BaseModel):
         new_steps = self.plan_steps.copy()
         new_steps.append(step)
         
-        return PlannerState(
-            step=self.step,
-            plan_steps=new_steps,
-            current_step_index=self.current_step_index,
-            reasoning_trace=self.reasoning_trace.copy(),
-            plan_confidence=self.plan_confidence,
+        return self.model_copy(
+            update={
+                "plan_steps": new_steps,
+                "reasoning_trace": self.reasoning_trace.copy(),
+            }
         )
     
     def detect_plan_injection(self, previous_plan_hash: str) -> bool:
@@ -421,12 +421,11 @@ class MemoryState(BaseModel):
             if len(new_long_term) > self.max_long_term:
                 new_long_term = new_long_term[-self.max_long_term:]
             
-            return MemoryState(
-                step=self.step,
-                short_term=self.short_term.copy(),
-                long_term=new_long_term,
-                max_short_term=self.max_short_term,
-                max_long_term=self.max_long_term,
+            return self.model_copy(
+                update={
+                    "short_term": self.short_term.copy(),
+                    "long_term": new_long_term,
+                }
             )
         else:
             new_short_term = self.short_term.copy()
@@ -435,12 +434,11 @@ class MemoryState(BaseModel):
             if len(new_short_term) > self.max_short_term:
                 new_short_term = new_short_term[-self.max_short_term:]
             
-            return MemoryState(
-                step=self.step,
-                short_term=new_short_term,
-                long_term=self.long_term.copy(),
-                max_short_term=self.max_short_term,
-                max_long_term=self.max_long_term,
+            return self.model_copy(
+                update={
+                    "short_term": new_short_term,
+                    "long_term": self.long_term.copy(),
+                }
             )
     
     def detect_poisoning(self, known_poison_patterns: List[str]) -> List[MemoryEntry]:

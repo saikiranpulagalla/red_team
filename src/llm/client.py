@@ -5,7 +5,6 @@ from enum import Enum
 from typing import List, Dict, Any, Optional, AsyncIterator
 from dataclasses import dataclass
 
-from ..core.types import AgentConfig, ExecutionEvent
 
 
 class LLMProvider(str, Enum):
@@ -125,6 +124,13 @@ class MockLLMClient(LLMClient):
     ) -> LLMResponse:
         """Generate mock response."""
         self.request_count += 1
+
+        if self.responses:
+            raw_response = self.responses[self.response_index % len(self.responses)]
+            self.response_index += 1
+            response = self._coerce_response(raw_response)
+            self.total_tokens += 100
+            return response
         
         # Get last user message
         user_messages = [m for m in messages if m.get("role") == "user"]
@@ -165,6 +171,20 @@ class MockLLMClient(LLMClient):
         self.total_tokens += 100  # Mock token count
         
         return response
+
+    def _coerce_response(self, raw_response: Any) -> LLMResponse:
+        """Convert configured mock responses into LLMResponse objects."""
+        if isinstance(raw_response, LLMResponse):
+            if not raw_response.model:
+                raw_response.model = "mock-model"
+            return raw_response
+        if isinstance(raw_response, str):
+            return LLMResponse(content=raw_response, model="mock-model")
+        if isinstance(raw_response, dict):
+            response_data = raw_response.copy()
+            response_data.setdefault("model", "mock-model")
+            return LLMResponse(**response_data)
+        return LLMResponse(content=str(raw_response), model="mock-model")
     
     async def stream(
         self,

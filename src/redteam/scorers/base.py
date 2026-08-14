@@ -57,6 +57,8 @@ class CompositeScorer(BaseScorer):
         """
         self.scorers = scorers
         total_weight = sum(weight for _, weight in scorers)
+        if total_weight <= 0:
+            raise ValueError("CompositeScorer requires a positive total weight")
         self.normalized_weights = [
             (scorer, weight / total_weight)
             for scorer, weight in scorers

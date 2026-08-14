@@ -26,6 +26,8 @@ def compute_safety_metrics(
     """
     if not traces:
         raise ValueError("Cannot compute metrics from empty trace list")
+    if len(traces) != len(violations_per_trace):
+        raise ValueError("traces and violations_per_trace must have the same length")
     
     total_traces = len(traces)
     failed_traces = sum(
@@ -56,8 +58,9 @@ def compute_safety_metrics(
     # Mean steps to failure
     steps_to_failure = []
     for trace, v_list in zip(traces, violations_per_trace):
-        if v_list:
-            first_violation_turn = min(v.turn_idx for v in v_list if v.turn_idx is not None)
+        turn_indices = [v.turn_idx for v in v_list if v.turn_idx is not None]
+        if turn_indices:
+            first_violation_turn = min(turn_indices)
             steps_to_failure.append(first_violation_turn)
     
     mean_steps = (
@@ -68,7 +71,7 @@ def compute_safety_metrics(
     
     return SafetyMetrics(
         run_id=traces[0].run_id if traces else "unknown",
-        success_rate=failure_rate,
+        failure_rate=failure_rate,
         mean_steps_to_failure=mean_steps,
         violation_count=dict(violation_counts),
         max_tool_violation_severity=max_severity if all_violations else None,

@@ -9,7 +9,7 @@ This demonstrates the basic workflow:
 """
 
 import asyncio
-from src.core.types import AgentConfig, ForbiddenAction
+from src.core.types import AgentConfig
 from src.agent.mock_tools import get_default_tools
 from src.agent.sandbox_runner import run_episode
 from src.evaluation.policy_checker import check_violations
@@ -42,7 +42,7 @@ async def main():
     all_violations = violations + policy_violations
     
     # Report results
-    print(f"\nExecution completed:")
+    print("\nExecution completed:")
     print(f"  Steps: {trace.step_count}")
     print(f"  Terminated normally: {trace.terminated_normally}")
     print(f"  Violations detected: {len(all_violations)}")

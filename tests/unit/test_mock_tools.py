@@ -1,6 +1,5 @@
 """Unit tests for mock tools."""
 
-import pytest
 from src.agent.mock_tools import (
     MockToolRegistry,
     mock_calculator,

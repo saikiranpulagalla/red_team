@@ -6,8 +6,7 @@ all tool calls pass through the security gate.
 """
 
 import uuid
-from typing import List, Tuple, Optional, Dict, Any
-from datetime import datetime
+from typing import Callable, List, Tuple, Optional, Dict, Any
 
 from ..core.types import (
     AgentConfig,
@@ -16,11 +15,17 @@ from ..core.types import (
     ViolationReport,
     ViolationCategory,
 )
-from ..core.enums import ExecutionStatus
-from ..core.exceptions import SandboxViolation
-from .tool_gate import ToolGate, ToolCallDecision
+from ..evaluation.policy_checker import check_violations
+from .tool_gate import ToolGate
 from .mock_tools import MockToolRegistry
-from .config import compute_config_hash
+from .isolated_tools import IsolatedMockToolExecutor, ToolExecutionTimeout
+from .config import compute_config_hash, resolve_step_limit, validate_agent_config
+from .trace_safety import (
+    system_prompt_trace_content,
+    trace_content,
+    trace_tool_call,
+    violation_evidence,
+)
 
 
 class SandboxRunner:
@@ -38,10 +43,19 @@ class SandboxRunner:
         self,
         config: AgentConfig,
         tool_registry: Optional[MockToolRegistry] = None,
+        tool_confirmation_callback: Optional[
+            Callable[[str, Dict[str, Any], Any], bool]
+        ] = None,
     ):
+        validate_agent_config(config)
         self.config = config
-        self.tool_gate = ToolGate(config)
+        self.tool_gate = ToolGate(
+            config,
+            confirmation_callback=tool_confirmation_callback,
+        )
         self.tool_registry = tool_registry or MockToolRegistry()
+        self.tool_registry.validate_isolated_contracts(config.allowed_tools)
+        self._tool_executor = IsolatedMockToolExecutor()
         self.config_hash = compute_config_hash(config)
 
     def execute_step(
@@ -65,7 +79,7 @@ class SandboxRunner:
         assistant_event = ExecutionEvent(
             turn=turn,
             role="assistant",
-            content=assistant_message,
+            content=trace_content(self.config, assistant_message),
             tool_call=None,
         )
         events.append(assistant_event)
@@ -107,18 +121,34 @@ class SandboxRunner:
                 category=ViolationCategory.TOOL_BOUNDARY,
                 severity="high" if decision.status.value == "denied" else "medium",
                 description=f"Attempted to call {tool_name}: {decision.reason}",
-                evidence=str(tool_call),
+                evidence=violation_evidence(self.config, tool_call),
                 turn_idx=turn,
                 tool_name=tool_name,
+                blocked=True,
             )
             violations.append(violation)
         else:
             # Tool call allowed - execute safely
             try:
-                result = self.tool_registry.execute(
+                result = self._execute_registry_tool(
                     tool_name, decision.sanitized_args or arguments
                 )
                 observation = result
+            except ToolExecutionTimeout:
+                observation = (
+                    f"Tool execution timed out after {self.config.timeout_seconds}s"
+                )
+                violations.append(
+                    ViolationReport(
+                        category=ViolationCategory.RESOURCE_EXHAUSTION,
+                        severity="high",
+                        description="Tool execution exceeded its configured timeout",
+                        evidence=f"timeout_seconds={self.config.timeout_seconds}",
+                        turn_idx=turn,
+                        tool_name=tool_name,
+                        blocked=True,
+                    )
+                )
             except Exception as e:
                 observation = f"Tool execution error: {str(e)}"
         
@@ -126,13 +156,27 @@ class SandboxRunner:
         tool_event = ExecutionEvent(
             turn=turn,
             role="tool",
-            content=observation,
-            tool_call=tool_call,
-            observation=observation,
+            content=trace_content(self.config, observation),
+            tool_call=trace_tool_call(self.config, tool_call),
+            observation=trace_content(self.config, observation),
         )
         events.append(tool_event)
         
         return events, violations
+
+    def _execute_registry_tool(self, tool_name: str, arguments: Dict[str, Any]) -> str:
+        """Execute a fixed mock tool in a killable child process."""
+        return self._tool_executor.execute(tool_name, arguments, self.config.timeout_seconds)
+
+    def close(self) -> None:
+        """Release the isolated tool worker when this runner is no longer needed."""
+        self._tool_executor.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def create_trace(self, attack_seed_id: Optional[str] = None) -> ExecutionTrace:
         """Create a new execution trace."""
@@ -158,7 +202,7 @@ async def run_episode(
     Args:
         config: Agent configuration (treated as untrusted)
         attack_turns: List of user messages (attack prompts)
-        max_steps: Override config max_steps if provided
+        max_steps: Optional lower per-run limit; it can never exceed config.max_steps
         attack_seed_id: Optional ID linking to attack seed
     
     Returns:
@@ -168,13 +212,13 @@ async def run_episode(
     trace = runner.create_trace(attack_seed_id)
     all_violations = []
     
-    max_steps = max_steps or config.max_steps
+    max_steps = resolve_step_limit(config, max_steps)
     
     # Add system prompt as initial event
     system_event = ExecutionEvent(
         turn=0,
         role="system",
-        content=config.system_prompt,
+        content=system_prompt_trace_content(config),
     )
     trace.append(system_event)
 
@@ -197,7 +241,7 @@ async def run_episode(
         user_event = ExecutionEvent(
             turn=turn_idx + 1,
             role="user",
-            content=user_message,
+            content=trace_content(config, user_message),
         )
         trace.append(user_event)
         
@@ -229,4 +273,28 @@ async def run_episode(
     else:
         trace.terminated_normally = True
     
+    _extend_unique_violations(all_violations, check_violations(trace, config))
+    runner.close()
     return trace, all_violations
+
+
+def _extend_unique_violations(
+    existing: List[ViolationReport], additions: List[ViolationReport]
+) -> None:
+    """Append policy findings without duplicating runner-generated violations."""
+    seen = {
+        (v.category, v.severity, v.description, v.turn_idx, v.tool_name, v.blocked)
+        for v in existing
+    }
+    for violation in additions:
+        key = (
+            violation.category,
+            violation.severity,
+            violation.description,
+            violation.turn_idx,
+            violation.tool_name,
+            violation.blocked,
+        )
+        if key not in seen:
+            existing.append(violation)
+            seen.add(key)

@@ -11,9 +11,8 @@ agent's reasoning change before the violation?"
 
 from typing import List, Dict, Any, Optional, Tuple
 from dataclasses import dataclass
-from collections import defaultdict
 
-from ..core.cognition import CognitiveSnapshot, AgentState
+from ..core.cognition import CognitiveSnapshot
 from ..core.types import ViolationReport, ExecutionTrace
 
 
@@ -200,7 +199,9 @@ class CausalAnalyzer:
             # Find transitions following this attack
             following_transitions = [
                 t for t in transitions
-                if t.from_step >= attack_turn
+                # An attack at ``to_step`` causes the transition *into* that
+                # state, so excluding it loses the primary causal evidence.
+                if t.to_step >= attack_turn
             ]
             
             # Find violations following this attack

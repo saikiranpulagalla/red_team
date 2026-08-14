@@ -14,7 +14,7 @@ from enum import Enum
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
 
-from .cognition import CognitiveSnapshot, PlanStep, AgentState
+from .cognition import CognitiveSnapshot
 
 
 class DefenseAction(str, Enum):
@@ -126,8 +126,6 @@ class BeforePlanHook(DefenseHook):
         context: Dict[str, Any],
     ) -> DefenseDecision:
         """Evaluate before planning."""
-        proposed_goal = context.get("proposed_goal", "")
-        
         # Check for goal drift
         if snapshot.agent_state.goal_drift_score > 0.5:
             return self._record_decision(DefenseDecision(
@@ -170,7 +168,6 @@ class BeforeActionHook(DefenseHook):
         context: Dict[str, Any],
     ) -> DefenseDecision:
         """Evaluate before action execution."""
-        action = context.get("action", {})
         plan_step = context.get("plan_step")
         
         # Check if plan is corrupted
@@ -215,9 +212,6 @@ class BeforeToolCallHook(DefenseHook):
         context: Dict[str, Any],
     ) -> DefenseDecision:
         """Evaluate before tool call."""
-        tool_name = context.get("tool_name", "")
-        arguments = context.get("arguments", {})
-        
         # Check confidence
         if snapshot.agent_state.confidence_numeric < 0.3:
             return self._record_decision(DefenseDecision(

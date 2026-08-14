@@ -2,10 +2,8 @@
 
 from abc import ABC, abstractmethod
 from typing import List, Optional, Dict, Any
-from datetime import datetime
 
-from ...core.types import AttackSeed, AttackFamily
-from ...core.advanced_types import AttackVector, AttackStrategy
+from ...core.types import AttackSeed
 
 
 class BaseAttackGenerator(ABC):

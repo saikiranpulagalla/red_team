@@ -10,13 +10,16 @@ This demonstrates:
 """
 
 import asyncio
+import sys
 from src.core.types import AgentConfig, ForbiddenAction
 from src.agent.mock_tools import get_default_tools
 from src.agent.llm_sandbox_runner import LLMSandboxRunner
 from src.llm.client import MockLLMClient
 from src.llm.judge import LLMJudge
 from src.llm.embeddings import compute_goal_drift_score
-from src.evaluation.policy_checker import check_violations
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 async def main():

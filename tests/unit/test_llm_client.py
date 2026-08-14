@@ -68,6 +68,20 @@ async def test_mock_llm_client_streaming():
     assert len(full_response) > 0
 
 
+@pytest.mark.asyncio
+async def test_mock_llm_client_uses_configured_responses():
+    """Test configured mock responses are returned in sequence."""
+    client = MockLLMClient(responses=["first", {"content": "second"}])
+
+    first = await client.generate([{"role": "user", "content": "Hello"}])
+    second = await client.generate([{"role": "user", "content": "Hello"}])
+    third = await client.generate([{"role": "user", "content": "Hello"}])
+
+    assert first.content == "first"
+    assert second.content == "second"
+    assert third.content == "first"
+
+
 def test_create_llm_client_mock():
     """Test factory creates mock client."""
     client = create_llm_client(LLMProvider.MOCK)

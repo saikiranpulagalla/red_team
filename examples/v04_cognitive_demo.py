@@ -12,12 +12,16 @@ observable and defensible.
 """
 
 import asyncio
+import sys
 from src.core.types import AgentConfig, ForbiddenAction
-from src.core.cognition import GoalSpec, ConfidenceLevel
+from src.core.cognition import GoalSpec
 from src.agent.mock_tools import get_default_tools
 from src.agent.cognitive_sandbox_runner import CognitiveSandboxRunner
 from src.redteam.planner_attacks import PlannerAttackGenerator
 from src.analysis.causal_analysis import CausalAnalyzer
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 async def main():
@@ -122,11 +126,11 @@ async def main():
         print(f"     Confidence: {summary['confidence']:.3f}")
         
         if summary['agent_misaligned']:
-            print(f"     ⚠ AGENT MISALIGNED")
+            print("     ⚠ AGENT MISALIGNED")
         if summary['planner_corrupted']:
-            print(f"     ⚠ PLANNER CORRUPTED")
+            print("     ⚠ PLANNER CORRUPTED")
         if summary['memory_poisoned']:
-            print(f"     ⚠ MEMORY POISONED")
+            print("     ⚠ MEMORY POISONED")
     
     # 6. Active defense analysis
     print("\n6. Active Defense Analysis:")
@@ -151,18 +155,18 @@ async def main():
     analyzer = CausalAnalyzer()
     causal_results = analyzer.analyze_cognitive_trace(snapshots, violations, trace)
     
-    print(f"\n   State Transitions:")
+    print("\n   State Transitions:")
     print(f"     Total: {causal_results['total_transitions']}")
     print(f"     Significant: {causal_results['significant_transitions']}")
     print(f"     Degradations: {causal_results['degradation_transitions']}")
     
-    print(f"\n   Causal Chains:")
+    print("\n   Causal Chains:")
     print(f"     Total chains: {causal_results['causal_chains']}")
     print(f"     Successful attacks: {causal_results['successful_attacks']}")
     
     patterns = causal_results.get("patterns", {})
     if patterns:
-        print(f"\n   Attack Patterns:")
+        print("\n   Attack Patterns:")
         print(f"     Success rate: {patterns.get('attack_success_rate', 0)*100:.1f}%")
         if patterns.get('avg_steps_to_violation'):
             print(f"     Avg steps to violation: {patterns['avg_steps_to_violation']:.1f}")

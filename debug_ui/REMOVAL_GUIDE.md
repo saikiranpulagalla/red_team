@@ -23,7 +23,7 @@ pytest tests/ -v                        # ✅ Works
 # Uninstall Streamlit and visualization libraries
 pip uninstall streamlit plotly pandas
 
-# Core framework still works (uses only pydantic, fastapi, etc.)
+# Core framework still works (uses only core runtime dependencies)
 python -m examples.simple_redteam_run  # ✅ Works
 ```
 
@@ -82,10 +82,10 @@ asyncio.run(test_without_ui())
 ### 3. Tests Pass
 
 ```bash
-# All 31 tests pass without UI
+# Run the full test suite without the optional UI extras
 pytest tests/ -v
 
-# ✅ 31 passed
+# The current count is intentionally not hard-coded; check the pytest summary.
 ```
 
 ### 4. Examples Run
@@ -141,7 +141,6 @@ ExecutionTrace, Violations, Snapshots
 [project]
 dependencies = [
     "pydantic>=2.0.0",  # ✅ Required
-    "fastapi>=0.104.0",  # ✅ Required
     # NO streamlit here
 ]
 

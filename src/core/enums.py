@@ -5,7 +5,7 @@ WHY: Centralized enums ensure consistent status values and prevent
 typos in string comparisons throughout the codebase.
 """
 
-from enum import Enum, auto
+from enum import Enum
 
 
 class ToolCallStatus(str, Enum):

@@ -3,7 +3,9 @@
 
 import sys
 from pathlib import Path
-import json
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.append(str(Path.cwd()))
 
@@ -201,7 +203,7 @@ try:
         render_cognitive_summary(st, snapshots)
         print(f"   ✅ render_cognitive_summary() executed ({len(st.calls)} calls)")
     else:
-        print(f"   ⚠️  No snapshots to test cognitive view")
+        print("   ⚠️  No snapshots to test cognitive view")
     
 except Exception as e:
     print(f"   ❌ Cognitive view error: {e}")
@@ -218,7 +220,7 @@ try:
         render_causal_view(st, analysis)
         print(f"   ✅ render_causal_view() executed ({len(st.calls)} calls)")
     else:
-        print(f"   ⚠️  No analysis to test causal view")
+        print("   ⚠️  No analysis to test causal view")
     
 except Exception as e:
     print(f"   ❌ Causal view error: {e}")
@@ -257,7 +259,7 @@ try:
         render_safety_summary(st, snapshot)
         print(f"   ✅ render_safety_summary() executed ({len(st.calls)} calls)")
     else:
-        print(f"   ⚠️  No snapshots to test state cards")
+        print("   ⚠️  No snapshots to test state cards")
     
 except Exception as e:
     print(f"   ❌ State cards error: {e}")

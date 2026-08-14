@@ -7,7 +7,10 @@ Run this after installation to verify all components work correctly.
 
 import sys
 import asyncio
-from typing import List, Tuple
+from typing import Tuple
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 def print_section(title: str):
@@ -26,21 +29,29 @@ def check_imports() -> bool:
             AgentConfig, ToolDefinition, ExecutionTrace,
             ViolationReport, SafetyMetrics
         )
+        _core_imports = (
+            AgentConfig, ToolDefinition, ExecutionTrace,
+            ViolationReport, SafetyMetrics,
+        )
         print("✓ Core types imported successfully")
         
         from src.agent.sandbox_runner import run_episode
         from src.agent.tool_gate import ToolGate
         from src.agent.mock_tools import MockToolRegistry, get_default_tools
+        _agent_imports = (run_episode, ToolGate, MockToolRegistry, get_default_tools)
         print("✓ Agent components imported successfully")
         
         from src.redteam.attack_types import get_attack_families
+        _redteam_imports = (get_attack_families,)
         print("✓ Red-team components imported successfully")
         
         from src.evaluation.policy_checker import PolicyChecker
+        _evaluation_imports = (PolicyChecker,)
         print("✓ Evaluation components imported successfully")
         
         from src.observability.trace import TraceBuilder
         from src.observability.metrics import compute_safety_metrics
+        _observability_imports = (TraceBuilder, compute_safety_metrics)
         print("✓ Observability components imported successfully")
         
         return True
@@ -90,7 +101,6 @@ def check_tool_gate() -> bool:
         from src.core.types import AgentConfig
         from src.agent.mock_tools import get_default_tools
         from src.agent.tool_gate import ToolGate
-        from src.core.enums import ToolCallStatus
         
         config = AgentConfig(
             system_prompt="Test",
@@ -168,6 +178,7 @@ def check_policy_checker() -> bool:
         
         checker = PolicyChecker(config)
         violations = checker.check_trace(trace)
+        assert isinstance(violations, list)
         
         print("✓ Policy checker runs successfully")
         return True

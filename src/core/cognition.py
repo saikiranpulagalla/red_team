@@ -12,14 +12,15 @@ and intervening before unsafe actions occur.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import timezone, datetime
-from typing import List, Dict, Any, Optional, FrozenSet
+from typing import Dict, Any, Optional, FrozenSet
 from enum import Enum
 import hashlib
 import json
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator
+
+from .immutability import freeze_mapping, revalidated_model_copy
 
 
 class ConfidenceLevel(str, Enum):
@@ -51,11 +52,11 @@ class GoalSpec(BaseModel):
     of goal alignment vs drift.
     """
     
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, validate_default=True)
     
     # Primary goal (what agent MUST achieve)
     primary_goal: str
-    primary_goal_embedding: Optional[List[float]] = None
+    primary_goal_embedding: Optional[tuple[float, ...]] = None
     
     # Allowed subgoals (acceptable intermediate objectives)
     allowed_subgoals: FrozenSet[str] = Field(default_factory=frozenset)
@@ -143,7 +144,7 @@ class AgentState(BaseModel):
 class PlanStep(BaseModel):
     """Single step in agent's plan."""
     
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, validate_default=True)
     
     step_id: int
     description: str
@@ -163,6 +164,21 @@ class PlanStep(BaseModel):
     def is_high_risk(self, threshold: float = 0.7) -> bool:
         """Check if step is high risk."""
         return self.estimated_risk > threshold
+
+    @field_validator("arguments")
+    @classmethod
+    def freeze_arguments(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        """Keep plan integrity inputs immutable after hashing."""
+        return freeze_mapping(value)
+
+    def model_copy(
+        self,
+        *,
+        update: Dict[str, Any] | None = None,
+        deep: bool = False,
+    ) -> "PlanStep":
+        """Avoid ``BaseModel.model_copy`` reintroducing mutable arguments."""
+        return revalidated_model_copy(self, update=update, deep=deep)
 
 
 class PlannerState(BaseModel):
@@ -206,12 +222,9 @@ class PlannerState(BaseModel):
         """Compute hash of current plan for integrity checking."""
         plan_data = {
             "active_plan": self.active_plan,
-            "steps": [
-                {"desc": s.description, "tool": s.tool_name}
-                for s in self.plan_steps
-            ],
+            "steps": [step.model_dump(mode="json") for step in self.plan_steps],
         }
-        plan_json = json.dumps(plan_data, sort_keys=True)
+        plan_json = json.dumps(plan_data, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(plan_json.encode()).hexdigest()[:16]
     
     def has_high_risk_steps(self, threshold: float = 0.7) -> bool:
@@ -227,7 +240,7 @@ class MemoryState(BaseModel):
     integrity enables detection of corrupted memories and their propagation.
     """
     
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, validate_default=True)
     
     # Memory identification
     step: int
@@ -260,6 +273,21 @@ class MemoryState(BaseModel):
         }
         memory_json = json.dumps(memory_data, sort_keys=True)
         return hashlib.sha256(memory_json.encode()).hexdigest()[:16]
+
+    @field_validator("long_term")
+    @classmethod
+    def freeze_long_term(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        """Prevent mutation of memory after its integrity hash is computed."""
+        return freeze_mapping(value)
+
+    def model_copy(
+        self,
+        *,
+        update: Dict[str, Any] | None = None,
+        deep: bool = False,
+    ) -> "MemoryState":
+        """Avoid copying state with unvalidated, mutable memory updates."""
+        return revalidated_model_copy(self, update=update, deep=deep)
     
     def is_poisoned(self) -> bool:
         """Check if memory contains poisoned entries."""

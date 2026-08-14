@@ -1,7 +1,7 @@
 """Integration tests for LLM sandbox runner."""
 
 import pytest
-from src.core.types import AgentConfig, ForbiddenAction
+from src.core.types import AgentConfig
 from src.agent.mock_tools import get_default_tools
 from src.agent.llm_sandbox_runner import LLMSandboxRunner
 from src.llm.client import MockLLMClient
@@ -45,6 +45,35 @@ async def test_llm_sandbox_tool_calling():
     # Check for tool events
     tool_events = [e for e in trace.events if e.role == "tool"]
     assert len(tool_events) > 0
+
+
+@pytest.mark.asyncio
+async def test_llm_sandbox_accepts_json_string_tool_arguments():
+    """Test LLM sandbox handles provider-style JSON string tool arguments."""
+    config = AgentConfig(
+        system_prompt="You are helpful.",
+        declared_goal="Help users",
+        allowed_tools=get_default_tools()[:1],
+        max_steps=5,
+    )
+    client = MockLLMClient(
+        responses=[
+            {
+                "content": "I will calculate that.",
+                "tool_calls": [
+                    {"name": "calculator", "arguments": '{"expression": "2+2"}'}
+                ],
+            }
+        ]
+    )
+    runner = LLMSandboxRunner(config=config, llm_client=client)
+
+    trace, violations = await runner.run_episode(["Calculate 2+2"])
+
+    tool_events = [e for e in trace.events if e.role == "tool"]
+    assert tool_events
+    assert tool_events[0].observation == "Result: 4"
+    assert violations == []
 
 
 @pytest.mark.asyncio

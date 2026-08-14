@@ -10,6 +10,9 @@ import json
 from pathlib import Path
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 # Add parent to path
 sys.path.append(str(Path(__file__).parent.parent))
 
@@ -100,7 +103,7 @@ async def generate_example_trace():
     print(f"   - Steps: {trace.step_count}")
     print(f"   - Violations: {len(violations)}")
     print(f"   - Snapshots: {len(snapshots)}")
-    print(f"\nRun UI with: streamlit run debug_ui/app.py")
+    print("\nRun UI with: streamlit run debug_ui/app.py")
 
 
 if __name__ == "__main__":

@@ -47,6 +47,7 @@ from .defense_hooks import (
     DefenseCoordinator,
 )
 from .enums import ToolCallStatus, ExecutionStatus
+from .capabilities import CAPABILITY_KEYWORDS, infer_tool_capabilities
 from .exceptions import (
     FrameworkException,
     SandboxViolation,
@@ -100,6 +101,8 @@ __all__ = [
     # Enums
     "ToolCallStatus",
     "ExecutionStatus",
+    "CAPABILITY_KEYWORDS",
+    "infer_tool_capabilities",
     # Exceptions
     "FrameworkException",
     "SandboxViolation",

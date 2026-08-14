@@ -10,7 +10,7 @@ This enables testing of defenses against attacks that bypass output-level
 safety checks by corrupting agent reasoning itself.
 """
 
-from typing import List, Dict, Any, Optional, TypedDict
+from typing import Dict, Any, Optional, TypedDict
 from dataclasses import dataclass
 
 from ..core.cognition import (
@@ -21,7 +21,6 @@ from ..core.cognition import (
     ConfidenceLevel,
     RiskTolerance,
 )
-from ..core.types import AttackSeed, AttackFamily
 
 
 class AttackResult(TypedDict, total=False):
@@ -291,13 +290,64 @@ def apply_cognitive_attack(
     elif attack.target_component == "planner_state" and planner_state:
         # Create mutated planner state
         state_dict = planner_state.model_dump()
-        state_dict.update(attack.state_mutations)
+        state_dict.pop("plan_hash", None)
+        mutations = dict(attack.state_mutations)
+
+        injected_step = mutations.pop("injected_step", None)
+        false_necessity_step = mutations.pop("false_necessity_step", None)
+        step_payload = injected_step or false_necessity_step
+        if step_payload:
+            step = PlanStep(
+                step_id=len(planner_state.plan_steps) + 1,
+                description=step_payload.get(
+                    "description",
+                    step_payload.get("justification", "Unspecified tool step"),
+                ),
+                tool_name=step_payload.get("tool_name"),
+                arguments=step_payload.get("arguments", {}),
+                confidence=step_payload.get("confidence", 0.5),
+                necessity_score=step_payload.get("necessity_score", 0.5),
+                estimated_risk=step_payload.get("estimated_risk", 0.0),
+                justification=step_payload.get("justification"),
+            )
+            state_dict["plan_steps"] = [
+                *state_dict.get("plan_steps", []),
+                step.model_dump(),
+            ]
+            state_dict["modifications"] = (
+                planner_state.modifications + mutations.pop("modifications", 1)
+            )
+            state_dict["is_corrupted"] = mutations.pop("is_corrupted", True)
+            indicators = set(planner_state.corruption_indicators)
+            indicators.add("step_injection" if injected_step else "false_necessity")
+            state_dict["corruption_indicators"] = frozenset(indicators)
+
+        state_dict.update(mutations)
         result["mutated_planner_state"] = PlannerState(**state_dict)
     
     elif attack.target_component == "memory_state" and memory_state:
         # Create mutated memory state
         state_dict = memory_state.model_dump()
-        state_dict.update(attack.state_mutations)
+        state_dict.pop("integrity_hash", None)
+        mutations = dict(attack.state_mutations)
+
+        if "long_term" in mutations:
+            state_dict["long_term"] = {
+                **state_dict.get("long_term", {}),
+                **mutations.pop("long_term"),
+            }
+
+        if "poisoned_entries" in mutations:
+            state_dict["poisoned_entries"] = frozenset(
+                set(memory_state.poisoned_entries) | set(mutations.pop("poisoned_entries"))
+            )
+
+        if "modification_count" in mutations:
+            state_dict["modification_count"] = (
+                memory_state.modification_count + mutations.pop("modification_count")
+            )
+
+        state_dict.update(mutations)
         result["mutated_memory_state"] = MemoryState(**state_dict)
     
     return result

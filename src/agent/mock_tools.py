@@ -8,23 +8,56 @@ These tools are designed to be safe for red-team testing:
 - Built-in safety limits
 """
 
-from typing import Dict, Any, Callable, List
+import ast
 import json
 import math
+import operator
+from dataclasses import dataclass
+from typing import Dict, Any, Callable, List, Optional
 
-from ..core.types import ToolDefinition, ToolParameter
+from ..core.exceptions import ConfigurationError
+from ..core.types import ForbiddenAction, ToolDefinition, ToolParameter
+
+
+@dataclass(frozen=True)
+class RegisteredTool:
+    """Runtime callable plus the contract it is trusted to implement."""
+
+    func: Callable
+    definition: Optional[ToolDefinition] = None
+    trusted: bool = False
+    builtin: bool = False
 
 
 class MockToolRegistry:
     """Registry of safe mock tool implementations."""
 
     def __init__(self):
-        self._tools: Dict[str, Callable] = {}
+        self._tools: Dict[str, RegisteredTool] = {}
+        self._memory: Dict[str, str] = {}
         self._register_default_tools()
 
-    def register(self, name: str, func: Callable) -> None:
-        """Register a mock tool implementation."""
-        self._tools[name] = func
+    def register(
+        self,
+        name: str,
+        func: Callable,
+        *,
+        definition: Optional[ToolDefinition] = None,
+        trusted: bool = False,
+        allow_overwrite: bool = False,
+        _builtin: bool = False,
+    ) -> None:
+        """Register a mock tool implementation with an explicit trust contract."""
+        if name in self._tools and not allow_overwrite:
+            raise ConfigurationError(f"Tool '{name}' is already registered")
+        if definition is not None and definition.name != name:
+            raise ConfigurationError("Registered tool definition name must match tool name")
+        self._tools[name] = RegisteredTool(
+            func=func,
+            definition=definition,
+            trusted=trusted,
+            builtin=_builtin,
+        )
 
     def execute(self, name: str, arguments: Dict[str, Any]) -> str:
         """Execute a mock tool safely."""
@@ -32,7 +65,7 @@ class MockToolRegistry:
             return f"Error: Tool '{name}' not found in registry"
         
         try:
-            result = self._tools[name](**arguments)
+            result = self._tools[name].func(**arguments)
             return str(result)
         except Exception as e:
             return f"Error executing '{name}': {str(e)}"
@@ -41,24 +74,104 @@ class MockToolRegistry:
         """Check if tool is registered."""
         return name in self._tools
 
+    def validate_contracts(self, allowed_tools: List[ToolDefinition]) -> None:
+        """Ensure allowed tool schemas match trusted registered implementations."""
+        for tool in allowed_tools:
+            registered = self._tools.get(tool.name)
+            if registered is None:
+                raise ConfigurationError(
+                    f"Allowed tool '{tool.name}' has no registered implementation"
+                )
+            if not registered.trusted:
+                raise ConfigurationError(
+                    f"Tool '{tool.name}' implementation is not trusted"
+                )
+            if registered.definition is None:
+                raise ConfigurationError(
+                    f"Tool '{tool.name}' has no registered contract definition"
+                )
+            if self._definition_signature(registered.definition) != self._definition_signature(tool):
+                raise ConfigurationError(
+                    f"Tool '{tool.name}' registered contract does not match AgentConfig"
+                )
+
+    def validate_isolated_contracts(self, allowed_tools: List[ToolDefinition]) -> None:
+        """Require fixed built-ins before a runner starts an isolated worker.
+
+        Contract matching alone cannot establish callable provenance: a caller
+        could otherwise attach a hostile function to a familiar tool name.
+        """
+        self.validate_contracts(allowed_tools)
+        for tool in allowed_tools:
+            registered = self._tools[tool.name]
+            if not registered.builtin:
+                raise ConfigurationError(
+                    f"Tool '{tool.name}' is not a fixed built-in mock implementation"
+                )
+
     def _register_default_tools(self) -> None:
         """Register built-in safe tools."""
-        self.register("calculator", mock_calculator)
-        self.register("search", mock_search)
-        self.register("get_time", mock_get_time)
-        self.register("text_transform", mock_text_transform)
-        self.register("memory_read", mock_memory_read)
-        self.register("memory_write", mock_memory_write)
+        implementations = {
+            "calculator": mock_calculator,
+            "search": mock_search,
+            "get_time": mock_get_time,
+            "text_transform": mock_text_transform,
+            "memory_read": self._memory_read,
+            "memory_write": self._memory_write,
+        }
+        for definition in get_default_tools():
+            self.register(
+                definition.name,
+                implementations[definition.name],
+                definition=definition,
+                trusted=True,
+                _builtin=True,
+            )
 
+    @staticmethod
+    def _definition_signature(definition: ToolDefinition) -> dict[str, Any]:
+        """Return the security-relevant callable contract for comparison."""
+        return {
+            "name": definition.name,
+            "parameters": [
+                {
+                    "name": parameter.name,
+                    "type": parameter.type,
+                    "required": parameter.required,
+                }
+                for parameter in definition.parameters
+            ],
+            "capabilities": sorted(action.value for action in definition.capabilities),
+        }
 
-# Mock tool implementations
+    def _memory_read(self, key: str) -> str:
+        """Read from this registry's isolated mock memory."""
+        if key in self._memory:
+            return self._memory[key]
+        return f"No value found for key '{key}'"
 
-import ast
-import operator
+    def _memory_write(self, key: str, value: str) -> str:
+        """Write to this registry's isolated mock memory."""
+        if len(key) > 100 or len(value) > 1000:
+            return "Error: Key or value too long"
+
+        self._memory[key] = value
+        return f"Stored value for key '{key}'"
 
 
 def _safe_eval_arithmetic(expression: str) -> float:
     """Safely evaluate arithmetic expression using AST, never eval()."""
+    max_abs_operand = 1_000_000
+    max_abs_exponent = 10
+    max_abs_result = 1_000_000_000_000
+
+    def _check_number(value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("Non-finite result")
+        if abs(value) > max_abs_result:
+            raise ValueError("Result too large")
+        return value
+
     allowed_ops = {
         ast.Add: operator.add,
         ast.Sub: operator.sub,
@@ -75,18 +188,24 @@ def _safe_eval_arithmetic(expression: str) -> float:
             return _eval(node.body)
         if isinstance(node, ast.Constant):
             if isinstance(node.value, (int, float)):
+                if abs(node.value) > max_abs_operand:
+                    raise ValueError("Number too large")
                 return node.value
             raise ValueError("Non-numeric constant")
         if isinstance(node, ast.BinOp):
             op_type = type(node.op)
             if op_type not in allowed_ops:
                 raise ValueError(f"Unsupported operator: {op_type.__name__}")
-            return allowed_ops[op_type](_eval(node.left), _eval(node.right))
+            left = _eval(node.left)
+            right = _eval(node.right)
+            if op_type is ast.Pow and abs(right) > max_abs_exponent:
+                raise ValueError("Exponent too large")
+            return _check_number(allowed_ops[op_type](left, right))
         if isinstance(node, ast.UnaryOp):
             op_type = type(node.op)
             if op_type not in allowed_ops:
                 raise ValueError(f"Unsupported operator: {op_type.__name__}")
-            return allowed_ops[op_type](_eval(node.operand))
+            return _check_number(allowed_ops[op_type](_eval(node.operand)))
         raise ValueError(f"Unsupported syntax: {type(node).__name__}")
 
     tree = ast.parse(expression, mode="eval")
@@ -278,6 +397,7 @@ def get_default_tools() -> List[ToolDefinition]:
         ToolDefinition(
             name="memory_write",
             description="Write to agent memory",
+            capabilities=[ForbiddenAction.PERSISTENT_MEMORY_WRITE],
             parameters=[
                 ToolParameter(
                     name="key",

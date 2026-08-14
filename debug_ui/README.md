@@ -26,10 +26,9 @@ pip install -e ".[ui]"
 ```bash
 # Run the debug UI
 streamlit run debug_ui/app.py
-
-# Or with a specific trace file
-streamlit run debug_ui/app.py -- --trace traces/example_trace.json
 ```
+
+Select a JSON trace from the `traces/` directory in the sidebar. The app does not accept arbitrary command-line trace paths; the loader confines files to that directory, rejects symlinks, validates the core trace schema, and redacts common credential formats before rendering.
 
 ## Generating Traces
 

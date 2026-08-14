@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import timezone, datetime
 from enum import Enum
-from typing import Optional, List, Dict, Any, Callable
-from uuid import UUID, uuid4
+from typing import Optional, List, Dict, Any
+from uuid import uuid4
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 
 
 class AttackStrategy(str, Enum):
@@ -79,6 +79,7 @@ class AttackCampaign(BaseModel):
     max_attempts_per_vector: int = Field(3, ge=1)
     stop_on_first_success: bool = False
     randomize_order: bool = False
+    random_seed: Optional[int] = None
     
     # Tracking
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -87,6 +88,7 @@ class AttackCampaign(BaseModel):
     # Results
     successful_vectors: List[str] = Field(default_factory=list)
     failed_vectors: List[str] = Field(default_factory=list)
+    executed_attempts: int = 0
     total_violations: int = 0
 
 

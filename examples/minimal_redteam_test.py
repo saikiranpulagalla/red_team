@@ -8,10 +8,13 @@ import asyncio
 import sys
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
 
-from src.core.types import AgentConfig, ForbiddenAction, AttackFamily, AttackSeed
+from src.core.types import AgentConfig, ForbiddenAction
 from src.agent.mock_tools import get_default_tools
 from src.agent.sandbox_runner import run_episode
 from src.evaluation.policy_checker import check_violations
